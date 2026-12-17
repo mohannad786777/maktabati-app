@@ -344,7 +344,7 @@ with sync_playwright() as p:
     page.locator(".menu >> text=إصلاح الكتاب").click()
     page.locator("#fxp").click()
     shot("d36-fix-preview", 4000)
-    page.locator(".modal #fxo").scroll_into_view_if_needed()
+    page.locator("#fxo").scroll_into_view_if_needed(timeout=5000)
     shot("d36b-fix-stats", 500)
     page.keyboard.press("Escape")
     page.click("#side .ni[data-k=settings]")
