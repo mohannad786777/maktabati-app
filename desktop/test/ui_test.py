@@ -170,6 +170,12 @@ try:
     check(len(hi["hits"]) > 0, "safahat content inside author's books: %d hits in %d books" % (len(hi["hits"]), hi["books"]))
 except Exception as e:
     check(False, "safahat: %s" % e)
+for gu in ["https://api.goldenshamela.com/api/guest/book?page=1&filter%5Bauthor.authorname%5D=" + urllib.parse.quote("سيد قطب"), "https://api.goldenshamela.com/api/guest/book?page=2&filter%5Bauthor.authorname%5D=" + urllib.parse.quote("سيد قطب")]:
+    try:
+        raw = urllib.request.urlopen(BASE + "/api/proxy?url=" + urllib.parse.quote(gu, safe=""), timeout=60).read()
+        print("GS PROXY OK", gu[-40:], len(raw), raw[:120])
+    except Exception as e:
+        print("GS PROXY FAIL", gu[-40:], e, getattr(e, "read", lambda: b"")()[:300])
 try:
     gs = api("x/gs/search", {"books": [{"id": "2504", "title": "التصوير الفني في القرآن"}], "q": "القصة في القرآن"})
     check(len(gs["hits"]) > 0, "golden real content search: %d hits, errors=%s" % (len(gs["hits"]), gs["errors"]))

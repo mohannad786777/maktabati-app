@@ -112,10 +112,12 @@ function renderXSearch(t) {
     const seq = st.seq = (st.seq || 0) + 1;
     try {
       const smart = st.mode === "content" && st.match !== "site";
-      const rounds = smart && reset && !["archive", "safahat", "eshia"].includes(st.src) ? 3 : 1;
+      const rounds = smart && reset && !["archive", "safahat", "eshia", "golden"].includes(st.src) ? 3 : 1;
       const keep = x => st.mode !== "content" || st.match === "smart" || st.match === "site" ? true : st.match === "exact" ? phraseScore(x.snip + " " + x.title, q) >= 10000 : phraseScore(x.snip + " " + x.title, q) >= 1000;
       for (let r = 0; r < rounds; r++) {
-        const res = await xsFetch(st, q, st.page);
+        let res;
+        try { res = await xsFetch(st, q, st.page); }
+        catch (e) { if (r > 0 || st.items.length) { st.more = false; break; } throw e; }
         if (seq !== st.seq) return;
         st.total = res.total || st.total; st.more = res.more; st.page++;
         st.items = st.items.concat(res.items.filter(keep));
