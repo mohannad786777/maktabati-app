@@ -1,0 +1,62 @@
+plugins {
+    id 'com.android.application'
+}
+
+// نسخة مصغرة خاصة بمجموعة كتب: ./gradlew assembleDebug -PliteApp
+def lite = project.hasProperty('liteApp')
+
+android {
+    namespace 'com.maktabati.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId lite ? "com.maktabati.kubaiti" : "com.maktabati.app"
+        manifestPlaceholders = [appLabel: lite ? "كتب الدجال الكبيطي" : "مكتبتي الشاملة"]
+        minSdk 23
+        targetSdk 34
+        versionCode 30
+        versionName "2026.12.17.1"
+    }
+
+    // مفتاح توقيع ثابت: كل تحديث يُثبَّت فوق السابق دون أن تضيع المكتبة
+    signingConfigs {
+        fixed {
+            storeFile file('maktabati.jks')
+            storePassword 'maktabati'
+            keyAlias 'maktabati'
+            keyPassword 'maktabati'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.fixed
+        }
+        debug {
+            signingConfig signingConfigs.fixed
+        }
+    }
+
+    sourceSets {
+        main {
+            if (lite) assets.srcDirs += 'src/lite/assets'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'com.github.junrar:junrar:7.5.5'
+}

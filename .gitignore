@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+gradlew
+gradlew.bat
+gradle/
+*.jks
+app/src/lite/assets/lite/
+__pycache__/

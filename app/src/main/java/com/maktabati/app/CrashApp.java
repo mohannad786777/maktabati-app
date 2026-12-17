@@ -1,0 +1,44 @@
+package com.maktabati.app;
+
+import android.app.Application;
+import android.content.Intent;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+
+// يلتقط أي توقف مفاجئ: يحفظ سببه ويعرضه فورًا في شاشة مستقلة
+public class CrashApp extends Application {
+    static final String CRASH_FILE = "last_crash.txt";
+    static final String APP_VERSION = "2026.12.15.5";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            String report = "";
+            try {
+                StringWriter sw = new StringWriter();
+                error.printStackTrace(new PrintWriter(sw));
+                report = "v" + APP_VERSION + " | Android " + android.os.Build.VERSION.RELEASE + " | "
+                        + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + "\n" + sw;
+                try (FileOutputStream fo = new FileOutputStream(new File(getFilesDir(), CRASH_FILE))) {
+                    fo.write(report.getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Throwable ignored) { }
+            try {
+                Intent i = new Intent(this, CrashActivity.class);
+                i.putExtra("trace", report);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(i);
+                android.os.Process.killProcess(android.os.Process.myPid());
+                System.exit(10);
+            } catch (Throwable t) {
+                if (previous != null) previous.uncaughtException(thread, error);
+            }
+        });
+    }
+}

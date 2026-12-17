@@ -1,0 +1,680 @@
+name: Maktabati - build and test
+
+# يبني تطبيق «مكتبتي» ثم يجربه على هاتف أندرويد 10 افتراضي: يستورد كتبًا تجريبية ويلتقط صور الشاشات
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main", "claude/maktabati**" ]
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    if: "contains(github.event.head_commit.message, '[probe]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/probe/probe.sh 2>&1 | tee probe.txt; true
+      - name: Push probe output
+        run: |
+          mkdir -p /tmp/pr && cp probe.txt /tmp/pr/ && cd /tmp/pr && git init -q && git checkout -q -b p
+          git -c user.name=probe -c user.email=p@x add -A && git -c user.name=probe -c user.email=p@x commit -qm probe
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" p:claude/maktabati-probe-out
+  windows-patch-check:
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[probe]')"
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse Rasail-Fix.bat (PowerShell part) and test adb download
+        shell: powershell
+        run: |
+          $f = (Resolve-Path 'toastfix/windows/Rasail-Fix.bat').Path
+          $t = [IO.File]::ReadAllText($f, [Text.Encoding]::UTF8)
+          $errs = $null; $tok = $null
+          [void][System.Management.Automation.Language.Parser]::ParseInput($t, [ref]$tok, [ref]$errs)
+          if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Host "PARSE ERROR: $($_.Message) line $($_.Extent.StartLineNumber)" }; exit 1 }
+          Write-Host "PARSE OK"
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          Invoke-WebRequest -UseBasicParsing 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile pt.zip
+          Expand-Archive -Force pt.zip pt
+          & .\pt\platform-tools\adb.exe version
+          $first = (Get-Content $f -TotalCount 1)
+          Write-Host "FIRST LINE: $first"
+
+  build:
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[probe]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.ks.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # مفتاح توقيع التطبيق سري: يُحفظ في Settings ← Secrets ← Actions باسم MAKTABATI_KEYSTORE (base64)، ولا يُرفع إلى المستودع العام
+      - name: Restore signing key
+        id: ks
+        env:
+          KS: ${{ secrets.MAKTABATI_KEYSTORE }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | tr -d ' \r\n' | base64 -d > app/maktabati.jks && echo "ok=true" >> "$GITHUB_OUTPUT" && echo "signing key restored"; else echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::warning::لا مفتاح توقيع: لن يُبنى تطبيق الأندرويد"; fi
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Quran text from Tanzil (for the verse check)
+        run: |
+          mkdir -p app/src/main/assets
+          npm i --no-save tanzil-downloader@latest > /dev/null 2>&1 || true
+          node -e "const m=require('tanzil-downloader');const f=typeof m==='function'?m:(m.default||m.download||Object.values(m).find(x=>typeof x==='function'));f('app/src/main/assets/quran-simple.txt',{type:'simple',output:'txt-2',pauseMarks:false,sajdahSigns:false,rubElHizbSigns:false,superscriptAlif:false}).then(()=>console.log('tanzil ok')).catch(e=>{console.error(e);process.exit(1)})" || true
+          if [ "$(grep -c '|' app/src/main/assets/quran-simple.txt 2>/dev/null || echo 0)" -lt 6000 ]; then
+            curl -fsSL -A "Mozilla/5.0" "https://tanzil.net/pub/download/index.php?quranType=simple&outType=txt-2&marks=false&sajdah=false&rub=false&alif=false&agree=true" -o app/src/main/assets/quran-simple.txt || true
+          fi
+          if [ "$(grep -c '|' app/src/main/assets/quran-simple.txt 2>/dev/null || echo 0)" -lt 6000 ]; then echo "NO QURAN TEXT"; rm -f app/src/main/assets/quran-simple.txt; else echo "QURAN LINES: $(grep -c '|' app/src/main/assets/quran-simple.txt)"; head -c 400 app/src/main/assets/quran-simple.txt; fi
+
+      - name: Open Arabic fonts (OFL) from Google Fonts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          fams = {"reemkufi":("reemkufi",""),"arefruqaa":("arefruqaa","Regular"),"elmessiri":("elmessiri",""),"harmattan":("harmattan","Regular"),
+                  "notonaskhbold":("notonaskharabic",""),"mada":("mada",""),"changa":("changa",""),"lalezar":("lalezar","Regular"),
+                  "rakkas":("rakkas","Regular"),"katibeh":("katibeh","Regular"),"mirza":("mirza","Regular"),"jomhuria":("jomhuria","Regular"),
+                  "amiriquran":("amiriquran","Regular"),"gulzar":("gulzar","Regular"),"notokufibold":("notokufiarabic",""),
+                  "ibmplexsansarabicbold":("ibmplexsansarabic","Bold"),"baloobhaijaan":("baloobhaijaan2",""),"kufam":("kufam",""),
+                  "marhey":("marhey",""),"alkalami":("alkalami","Regular")}
+          tok = os.environ.get("GH_TOKEN","")
+          for key,(d,pref) in fams.items():
+              try:
+                  req = urllib.request.Request("https://api.github.com/repos/google/fonts/contents/ofl/"+d, headers={"Authorization":"Bearer "+tok,"User-Agent":"maktabati"})
+                  items = json.load(urllib.request.urlopen(req, timeout=30))
+                  ttf = [i for i in items if i["name"].lower().endswith(".ttf") and "italic" not in i["name"].lower()]
+                  pick = [i for i in ttf if pref and pref in i["name"]] or [i for i in ttf if "[" in i["name"]] or [i for i in ttf if "Regular" in i["name"]] or ttf
+                  if not pick: print("no ttf", d); continue
+                  data = urllib.request.urlopen(pick[0]["download_url"], timeout=60).read()
+                  open("app/src/main/assets/fonts/"+key+".ttf","wb").write(data)
+                  print("font", key, pick[0]["name"], len(data))
+              except Exception as e:
+                  print("font failed", key, e)
+          # خطوط مجمع الملك فهد (KFGQPC): حفص العثماني، وعثمان طه نسخ
+          import re
+          def get(u, auth=False):
+              h = {"User-Agent":"maktabati"}
+              if auth: h["Authorization"] = "Bearer "+tok
+              return urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=60).read()
+          want = {"kfgqpchafs": None, "uthmantn": None}
+          try:
+              d = get("https://cdn.jsdelivr.net/gh/thetruetruth/quran-data-kfgqpc@main/hafs/font/hafs.18.ttf")
+              if len(d) > 50000: open("app/src/main/assets/fonts/kfgqpchafs.ttf","wb").write(d); want["kfgqpchafs"] = "hafs.18"; print("font kfgqpchafs", len(d))
+          except Exception as e: print("hafs failed", e)
+          for repo in ["mustafa0x/qpc-fonts", "nuqayah/qpc-fonts", "thetruetruth/quran-data-kfgqpc", "quran/quran.com-frontend-next", "mohamed-aziz/KFGQPC-fonts"]:
+              if all(want.values()): break
+              try:
+                  info = json.loads(get("https://api.github.com/repos/"+repo, True))
+                  br = info.get("default_branch","main")
+                  tree = json.loads(get("https://api.github.com/repos/"+repo+"/git/trees/"+br+"?recursive=1", True)).get("tree", [])
+              except Exception as e:
+                  print("tree failed", repo, e); continue
+              for t in tree:
+                  pth = t.get("path",""); low = pth.lower()
+                  if not low.endswith((".ttf",".otf")) or t.get("size",0) > 4000000: continue
+                  key = None
+                  if want["uthmantn"] is None and re.search(r"uthman.?t(a)?h?a?.?n|uthmantn|taha.?naskh|عثمان.?طه", low): key = "uthmantn"
+                  elif want["kfgqpchafs"] is None and re.search(r"uthmanic.?hafs|hafs", low) and "warsh" not in low: key = "kfgqpchafs"
+                  if not key: continue
+                  try:
+                      d = get("https://raw.githubusercontent.com/"+repo+"/"+br+"/"+urllib.parse.quote(pth))
+                      if len(d) > 30000:
+                          open("app/src/main/assets/fonts/"+key+".ttf","wb").write(d); want[key] = repo+"/"+pth; print("font", key, repo, pth, len(d))
+                  except Exception as e: print("dl failed", pth, e)
+          print("KFGQPC:", want)
+          PY
+          ls -la app/src/main/assets/fonts | head -40
+
+      - name: Build APK
+        if: steps.ks.outputs.ok == 'true'
+        run: |
+          gradle wrapper --gradle-version 8.5
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+          mkdir -p out && cp app/build/outputs/apk/release/app-release.apk out/Maktabati.apk
+          cp toastfix/build/outputs/apk/release/toastfix-release.apk out/RasailFix.apk
+          # النسخة المصغرة (كتب مرفقة) إن وُجدت كتبها
+          if [ -f app/src/lite/assets/lite/lite.json ]; then ./gradlew assembleRelease -PliteApp --stacktrace && cp app/build/outputs/apk/release/app-release.apk out/Kubaiti.apk; fi
+
+      - name: Push APK to a CI branch (artifact storage is full)
+        if: steps.ks.outputs.ok == 'true'
+        run: |
+          rm -rf /tmp/pb && mkdir -p /tmp/pb
+          cp out/Maktabati.apk out/RasailFix.apk /tmp/pb/
+          cp out/Kubaiti.apk /tmp/pb/ 2>/dev/null || true
+          cd /tmp/pb && git init -q && git checkout -q -b b
+          git -c user.name=ci -c user.email=ci@x add -A && git -c user.name=ci -c user.email=ci@x commit -qm "apk ${GITHUB_SHA::7}" || exit 0
+          for i in 1 2 3; do git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" b:claude/maktabati-ci-apk && break; sleep 5; done
+
+  test-android-10:
+    needs: build
+    if: needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get APK from the CI branch
+        run: |
+          mkdir -p out
+          git fetch -q --depth 1 origin claude/maktabati-ci-apk
+          git show FETCH_HEAD:Maktabati.apk > out/Maktabati.apk
+          git show FETCH_HEAD:RasailFix.apk > out/RasailFix.apk || true
+          git show FETCH_HEAD:Kubaiti.apk > out/Kubaiti.apk 2>/dev/null || rm -f out/Kubaiti.apk
+          ls -la out
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on Android 10 emulator (Huawei-like)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          profile: Nexus 5X
+          disk-size: 3000M
+          disable-animations: true
+          script: |
+            mkdir -p screens
+            adb install -r out/Maktabati.apk
+            adb shell wm size 1080x2244 ; adb shell wm density 480 ; sleep 3
+            adb install -r out/RasailFix.apk
+            adb shell settings put secure accessibility_interactive_ui_timeout_ms 30000 ; adb shell settings put secure accessibility_non_interactive_ui_timeout_ms 30000
+            adb shell am start -W -n com.maktabati.toastfix/.MainActivity ; sleep 6 ; adb exec-out screencap -p > screens/00a-fix-before.png
+            adb shell pm grant com.maktabati.toastfix android.permission.WRITE_SECURE_SETTINGS
+            adb shell am start -S -W -n com.maktabati.toastfix/.MainActivity --ei apply 0 ; sleep 6 ; adb exec-out screencap -p > screens/00b-fix-after.png
+            echo "FIX AFTER: action=$(adb shell settings get secure accessibility_interactive_ui_timeout_ms) read=$(adb shell settings get secure accessibility_non_interactive_ui_timeout_ms)"
+            adb logcat -c
+            adb shell am start -W -n com.maktabati.app/.MainActivity || true
+            sleep 20 ; adb exec-out screencap -p > screens/01-home-empty.png
+            adb shell mkdir -p /sdcard/Android/data/com.maktabati.app/files/demo
+            adb push testdata/sample.bok testdata/sample.epub testdata/sample_shamela4.html testdata/mixed.zip testdata/stress_1500ch.epub testdata/zz_check.txt /sdcard/Android/data/com.maktabati.app/files/demo/
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'importpage'" ; sleep 8 ; adb exec-out screencap -p > screens/02-import-page.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'import'" ; sleep 25 ; adb exec-out screencap -p > screens/03a-import-progress.png
+            sleep 120 ; adb exec-out screencap -p > screens/03-import-report.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity ; sleep 8 ; adb exec-out screencap -p > screens/04-home.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 8 ; adb exec-out screencap -p > screens/05-books-covers.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'libtab,1'" ; sleep 8 ; adb exec-out screencap -p > screens/05b-books-last-read.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,lib_view,1'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 8 ; adb exec-out screencap -p > screens/06-books-shelves.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,lib_view,2'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 8 ; adb exec-out screencap -p > screens/07-books-list.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,lib_view,0'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/08-read-warm-heading.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,0'" ; sleep 8 ; adb exec-out screencap -p > screens/09-read-warm-p1.png
+            adb shell input tap 1000 1150 ; sleep 3 ; adb exec-out screencap -p > screens/10-tap-right-next.png
+            adb shell input tap 540 1150 ; sleep 3 ; adb exec-out screencap -p > screens/11-tap-middle-chrome.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'toc,2'" ; sleep 8 ; adb exec-out screencap -p > screens/12-toc-classic.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,toc_view,1'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'toc,2'" ; sleep 8 ; adb exec-out screencap -p > screens/13-toc-cards.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,toc_view,0'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,3,0'" ; sleep 8 ; adb exec-out screencap -p > screens/14-read-epub.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'panel,2,1,0'" ; sleep 8 ; adb exec-out screencap -p > screens/15-panel-font.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'panel,2,1,1'" ; sleep 8 ; adb exec-out screencap -p > screens/16-panel-autofmt.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'panel,2,1,2'" ; sleep 8 ; adb exec-out screencap -p > screens/17-panel-align.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,turn_mode,1'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb shell input swipe 540 1700 540 500 400 ; sleep 3 ; adb exec-out screencap -p > screens/18-continuous.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,turn_mode,0'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'search,العلم'" ; sleep 12 ; adb exec-out screencap -p > screens/19-search.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings'" ; sleep 8 ; adb exec-out screencap -p > screens/20-settings-themes.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings,1500'" ; sleep 8 ; adb exec-out screencap -p > screens/21-settings-fonts.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings,3300'" ; sleep 8 ; adb exec-out screencap -p > screens/22-settings-text.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'advanced'" ; sleep 8 ; adb exec-out screencap -p > screens/23-advanced.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,1'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/24-theme-classic-ornate.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,3'" ; sleep 8 ; adb exec-out screencap -p > screens/24b-theme-classic-p4.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,2'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/25-theme-andalusi.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'toc,2'" ; sleep 8 ; adb exec-out screencap -p > screens/25b-andalusi-toc.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,3'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/26-theme-saffron.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 8 ; adb exec-out screencap -p > screens/26b-saffron-books.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,4'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/27-theme-royal.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/27b-royal-home.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,5'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/28-theme-parchment.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'importpage'" ; sleep 8 ; adb exec-out screencap -p > screens/28b-parchment-import.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,0'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/29-theme-warm-again.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'info,2'" ; sleep 8 ; adb exec-out screencap -p > screens/31-info.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tts,2'" ; sleep 12 ; adb exec-out screencap -p > screens/33-tts.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'marks,2'" ; sleep 8 ; adb exec-out screencap -p > screens/34-marks.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'oldstyle'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/35-old-home.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/36-old-read.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings'" ; sleep 8 ; adb exec-out screencap -p > screens/37-old-settings.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,0'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,7'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-07-emerald.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,8'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-08-burgundy.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,10'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-10-turquoise.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,11'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-11-coffee.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,14'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-14-nightblue.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,16'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-16-manuscript.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,17'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-17-andalusi-framed.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,18'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-18-royal-framed.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,19'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-19-ivory-rounded.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,20'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-20-saffron-framed.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,22'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-22-navy-framed.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,25'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/50-theme-25-nightblue-framed.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,7'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 8 ; adb exec-out screencap -p > screens/51-emerald-books.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'toc,2'" ; sleep 8 ; adb exec-out screencap -p > screens/52-emerald-toc.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,0'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,th_frame,1'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/53-warm-with-frame.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pref,th_frame,-1'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings,1800'" ; sleep 8 ; adb exec-out screencap -p > screens/54-settings-more-themes.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings,3600'" ; sleep 8 ; adb exec-out screencap -p > screens/55-settings-framed-themes.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tools,2'" ; sleep 8 ; adb exec-out screencap -p > screens/60-book-tools.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'reindex,1'" ; sleep 12 ; adb exec-out screencap -p > screens/61-reindex-choices.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tocedit,2'" ; sleep 8 ; adb exec-out screencap -p > screens/62-toc-editor.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'editpage,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/63-page-editor.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'clean,4'" ; sleep 14 ; adb exec-out screencap -p > screens/64-clean-preview.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'check,2'" ; sleep 20 ; adb exec-out screencap -p > screens/65-check.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'check,6'" ; sleep 20 ; adb exec-out screencap -p > screens/66-check-verses.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'clean,6'" ; sleep 14 ; adb exec-out screencap -p > screens/67-clean-test.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/70-home-tiles.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ytjob,https://www.youtube.com/watch?v=ePN_n5BkXnQ,1'" ; sleep 60 ; adb exec-out screencap -p > screens/71-yt-report.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ytpaste'" ; sleep 10 ; adb exec-out screencap -p > screens/72-yt-pasted-read.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'manualyt'" ; sleep 8 ; adb exec-out screencap -p > screens/72b-yt-paste-dialog.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'sources'" ; sleep 6 ; adb exec-out screencap -p > screens/80-sources.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity ; sleep 8 ; adb exec-out screencap -p > screens/79-home-tiles.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tahqiq'" ; sleep 6 ; adb exec-out screencap -p > screens/84-tahqiq.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tahqiqrun'" ; sleep 75 ; adb exec-out screencap -p > screens/85-tahqiq-results.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'safq'" ; sleep 20 ; adb exec-out screencap -p > screens/91-safahat-search.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'esh'" ; sleep 20 ; adb exec-out screencap -p > screens/92-eshia.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tahqiqai'" ; sleep 80 ; adb exec-out screencap -p > screens/93-tahqiq-ai.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings2'" ; sleep 6 ; adb exec-out screencap -p > screens/94-settings-themes.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'saf'" ; sleep 20 ; adb exec-out screencap -p > screens/87-safahat.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'modern,2'" ; sleep 9 ; adb exec-out screencap -p > screens/90-modern-theme.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,0'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'morefonts'" ; sleep 6 ; adb exec-out screencap -p > screens/88-fonts.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'sources'" ; sleep 2 ; adb shell input swipe 540 1600 540 400 300 ; sleep 2 ; adb exec-out screencap -p > screens/89-sources-more.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ia'" ; sleep 20 ; adb exec-out screencap -p > screens/86-archive.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'aj3'" ; sleep 20 ; adb exec-out screencap -p > screens/81-aljam3-search.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'aj3imp'" ; sleep 100 ; adb exec-out screencap -p > screens/82-aljam3-imported.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'aj3read'" ; sleep 8 ; adb exec-out screencap -p > screens/83-aljam3-reader-menu.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'note'" ; sleep 2 ; adb exec-out screencap -p > screens/72e-note-shown.png ; sleep 7 ; adb exec-out screencap -p > screens/72f-note-gone.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ytcapdone'" ; sleep 8 ; adb exec-out screencap -p > screens/72c-yt-captured.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ytcap'" ; sleep 20 ; adb exec-out screencap -p > screens/72d-yt-capture-page.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ytscreen'" ; sleep 8 ; adb exec-out screencap -p > screens/73-yt-folders.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'article,https://ar.wikipedia.org/wiki/%D9%85%D9%83%D8%AA%D8%A8%D8%A9'" ; sleep 30 ; adb exec-out screencap -p > screens/74-article-from-link.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'articles'" ; sleep 8 ; adb exec-out screencap -p > screens/75-articles.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gs'" ; sleep 20 ; adb exec-out screencap -p > screens/95-golden-search.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsa'" ; sleep 20 ; adb exec-out screencap -p > screens/95b-golden-author.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gscat'" ; sleep 15 ; adb exec-out screencap -p > screens/95c-golden-cats.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsbook'" ; sleep 15 ; adb exec-out screencap -p > screens/95d-golden-book.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsimp'" ; sleep 60 ; adb exec-out screencap -p > screens/95e-golden-imported.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'safauth'" ; sleep 25 ; adb exec-out screencap -p > screens/96-safahat-authors.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings2'" ; sleep 6 ; adb exec-out screencap -p > screens/97a-theme-branches.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'themes,modern'" ; sleep 8 ; adb exec-out screencap -p > screens/97b-theme-modern-open.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'sources'" ; sleep 6 ; adb exec-out screencap -p > screens/98-sources.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/99-home.png
+            adb shell wm size 1920x1200 ; adb shell wm density 240 ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 10 ; adb exec-out screencap -p > screens/38-tablet-books.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 10 ; adb exec-out screencap -p > screens/39-tablet-read.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'toc,2'" ; sleep 8 ; adb exec-out screencap -p > screens/40-tablet-toc.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings'" ; sleep 8 ; adb exec-out screencap -p > screens/41-tablet-settings.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,1'" ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 10 ; adb exec-out screencap -p > screens/42-tablet-ornate.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,0'" ; sleep 4
+            adb shell wm size reset ; adb shell wm density reset ; sleep 3
+            adb logcat -d > logcat.txt || true
+            echo "===== CRASHES =====" ; grep -n -A45 "FATAL EXCEPTION" logcat.txt || echo "NO CRASH FOUND"
+            echo "===== DEMO ERRORS =====" ; grep -n "demo:" logcat.txt | tail -20 || true
+            echo "===== NETWORK LOG =====" ; grep -a -A6 "W Maktabati" logcat.txt | head -80 || true
+
+      - name: Push screens to a CI branch
+        if: always()
+        run: |
+          rm -rf /tmp/pb && mkdir -p /tmp/pb
+          cp -r screens /tmp/pb/ 2>/dev/null || true
+          cp logcat.txt /tmp/pb/ 2>/dev/null || true
+          cd /tmp/pb && git init -q && git checkout -q -b b
+          git -c user.name=ci -c user.email=ci@x add -A && git -c user.name=ci -c user.email=ci@x commit -qm "a10 ${GITHUB_SHA::7}" || exit 0
+          for i in 1 2 3; do git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" b:claude/maktabati-ci-a10 && break; sleep 5; done
+
+  desktop-linux:
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[probe]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Quran text from Tanzil
+        shell: bash
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fsSL -A "Mozilla/5.0" "https://tanzil.net/pub/download/index.php?quranType=simple&outType=txt-2&marks=false&sajdah=false&rub=false&alif=false&agree=true" -o app/src/main/assets/quran-simple.txt || true
+          if [ "$(grep -c '|' app/src/main/assets/quran-simple.txt 2>/dev/null || echo 0)" -lt 6000 ]; then
+            npm i --no-save tanzil-downloader@latest > /dev/null 2>&1 || true
+            node -e "const m=require('tanzil-downloader');const f=typeof m==='function'?m:(m.default||m.download||Object.values(m).find(x=>typeof x==='function'));f('app/src/main/assets/quran-simple.txt',{type:'simple',output:'txt-2',pauseMarks:false,sajdahSigns:false,rubElHizbSigns:false,superscriptAlif:false}).then(()=>console.log('tanzil ok')).catch(e=>{console.error(e)})" || true
+          fi
+          if [ "$(grep -c '|' app/src/main/assets/quran-simple.txt 2>/dev/null || echo 0)" -lt 6000 ]; then echo "NO QURAN"; rm -f app/src/main/assets/quran-simple.txt; else echo "QURAN OK"; fi
+      - name: Build desktop
+        run: |
+          gradle -p desktop stage --stacktrace -q
+          ls -la desktop/build/stage
+      - name: Run server and UI test
+        run: |
+          pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
+          mkdir -p /tmp/mdata screens/desktop
+          java -Dfile.encoding=UTF-8 -cp "desktop/build/stage/*" com.maktabati.app.Desk --server --data /tmp/mdata > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:47813/api/ping && break; sleep 1; done
+          python desktop/test/ui_test.py screens/desktop || true
+          echo "===== SERVER LOG =====" ; tail -60 server.log
+          cat screens/desktop/result.txt
+      - name: Upload desktop screens
+        continue-on-error: true
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-desktop
+          path: screens/desktop/
+      - name: Push desktop screens to their own branch
+        if: always()
+        run: |
+          mkdir -p /tmp/dshots && cp -r screens/desktop/* /tmp/dshots/ 2>/dev/null || true
+          cp server.log /tmp/dshots/ 2>/dev/null || true
+          cd /tmp/dshots && git init -q && git checkout -q -b shots
+          git config user.name "smoke-test" && git config user.email "smoke-test@users.noreply.github.com"
+          git add -A && git commit -qm "desktop screens ${GITHUB_SHA::7}" || exit 0
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" shots:claude/maktabati-desktop-shots || true
+
+  desktop-windows:
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[probe]')"
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Quran text from Tanzil
+        shell: bash
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fsSL -A "Mozilla/5.0" "https://tanzil.net/pub/download/index.php?quranType=simple&outType=txt-2&marks=false&sajdah=false&rub=false&alif=false&agree=true" -o app/src/main/assets/quran-simple.txt || true
+          if [ "$(grep -c '|' app/src/main/assets/quran-simple.txt 2>/dev/null || echo 0)" -lt 6000 ]; then
+            npm i --no-save tanzil-downloader@latest > /dev/null 2>&1 || true
+            node -e "const m=require('tanzil-downloader');const f=typeof m==='function'?m:(m.default||m.download||Object.values(m).find(x=>typeof x==='function'));f('app/src/main/assets/quran-simple.txt',{type:'simple',output:'txt-2',pauseMarks:false,sajdahSigns:false,rubElHizbSigns:false,superscriptAlif:false}).then(()=>console.log('tanzil ok')).catch(e=>{console.error(e)})" || true
+          fi
+          if [ "$(grep -c '|' app/src/main/assets/quran-simple.txt 2>/dev/null || echo 0)" -lt 6000 ]; then echo "NO QURAN"; rm -f app/src/main/assets/quran-simple.txt; else echo "QURAN OK"; fi
+      - name: Build and package for Windows
+        shell: pwsh
+        run: |
+          gradle -p desktop stage -q
+          $mods = "java.base,java.desktop,java.sql,java.net.http,jdk.httpserver,java.logging,java.naming,jdk.crypto.ec,jdk.crypto.cryptoki,java.management,jdk.unsupported,java.xml,jdk.charsets,jdk.localedata,jdk.zipfs"
+          jpackage --type app-image --name MaktabatiShamela --input desktop/build/stage --main-jar maktabati.jar --main-class com.maktabati.app.Desk `
+            --icon desktop/maktabati.ico --app-version 26.12.17 --vendor "Maktabati" --description "Maktabati Shamela library" `
+            --java-options "-Dfile.encoding=UTF-8" --java-options "-Xmx2g" --java-options "-Dsun.stdout.encoding=UTF-8" `
+            --add-modules $mods --jlink-options "--strip-debug --no-man-pages --no-header-files --compress=2" --dest out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item desktop/windows/README.txt out/MaktabatiShamela/ -ErrorAction SilentlyContinue
+          Compress-Archive -Path out/MaktabatiShamela -DestinationPath out/MaktabatiShamela-Windows.zip -Force
+          Get-Item out/MaktabatiShamela-Windows.zip | Format-List Name,Length
+          jpackage --type exe --name MaktabatiShamela --app-image out/MaktabatiShamela --app-version 26.12.17 --vendor "Maktabati" `
+            --win-shortcut --win-menu --win-menu-group "Maktabati" --win-dir-chooser --win-per-user-install --win-upgrade-uuid 6f1d0a2e-4b7c-4f8e-9a51-3c2d1e0f9b77 --dest out
+          Get-ChildItem out | Format-Table Name,Length
+      - name: Smoke test the packaged program on Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path screens/win | Out-Null
+          $p = Start-Process -FilePath "out/MaktabatiShamela/MaktabatiShamela.exe" -ArgumentList "--server","--data","$env:RUNNER_TEMP\mdata" -PassThru
+          $ok = $false
+          for ($i=0; $i -lt 60; $i++) { try { $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:47813/api/ping; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch {} ; Start-Sleep 1 }
+          Write-Host "SERVER UP: $ok"
+          foreach ($f in @("sample.bok","sample.epub","sample.docx","mixed.zip")) {
+            $u = "http://127.0.0.1:47813/api/import/upload?name=$f&cat=-1"
+            Invoke-WebRequest -UseBasicParsing -Method Post -InFile "testdata/$f" -Uri $u | Out-Null
+          }
+          Start-Sleep 25
+          $st = Invoke-RestMethod http://127.0.0.1:47813/api/state
+          Write-Host "BOOKS ON WINDOWS: $($st.books)"
+          $s = Invoke-RestMethod ("http://127.0.0.1:47813/api/search?q=" + [uri]::EscapeDataString("العلم"))
+          Write-Host "SEARCH HITS: $($s.hits)"
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          if (!(Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }
+          $books = Invoke-RestMethod http://127.0.0.1:47813/api/books
+          $b = $books[0].id
+          $dom = & $edge --headless=new --disable-gpu --virtual-time-budget=25000 --dump-dom "http://127.0.0.1:47813/" 2>$null | Out-String
+          Write-Host "HOME RENDERED: $($dom.Contains('nh') -and $dom.Contains('class=""tile') -or $dom.Contains('tile'))  LEN: $($dom.Length)"
+          $bk = Invoke-RestMethod -Method Post -ContentType "application/json" -Body (@{ books = @($b); combine = $false } | ConvertTo-Json) http://127.0.0.1:47813/api/x/bok
+          Write-Host "BOK ON WINDOWS: $($bk.files[0].path) pages=$($bk.files[0].pages) size=$((Get-Item $bk.files[0].path).Length)"
+          $ta = Invoke-RestMethod ("http://127.0.0.1:47813/api/x/turath/authors?q=" + [uri]::EscapeDataString("ابن رشد"))
+          Write-Host "TURATH AUTHORS ON WINDOWS: $($ta.Count)"
+          $oc = Invoke-RestMethod http://127.0.0.1:47813/api/x/ocr/status
+          Write-Host "OCR STATUS: tesseract=$($oc.tesseract) arabic=$($oc.arabic)"
+          $J = { param($o) [Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Depth 6)) }
+          $txt = "قال الله تعالى: ﴿إنا أعطيناك الكوثر﴾ وقال النبي صلى الله عليه وسلم: «إنما الأعمال بالنيات»."
+          $cl = Invoke-RestMethod -Method Post -ContentType "application/json; charset=utf-8" -Body (& $J @{ text = $txt }) http://127.0.0.1:47813/api/tq/extract
+          Write-Host "TAHQIQ EXTRACT ON WINDOWS: $($cl.claims.Count) claims"
+          $tq = Invoke-RestMethod -Method Post -ContentType "application/json; charset=utf-8" -Body (& $J @{ claims = $cl.claims; servers = @("quran","local","aljam3","islamic"); ai = $false; len = 1 }) http://127.0.0.1:47813/api/tq/start
+          for ($i = 0; $i -lt 40; $i++) { Start-Sleep 2; $s = Invoke-RestMethod "http://127.0.0.1:47813/api/tq/status?id=$($tq.id)"; if (-not $s.running) { break } }
+          foreach ($x in $s.results) { Write-Host "TAHQIQ VERDICT ON WINDOWS: verdict=$($x.verdict) hits=$($x.hits.Count) err=$($x.error)" }
+          $qa = Invoke-RestMethod -Method Post -ContentType "application/json; charset=utf-8" -Body (& $J @{ text = $txt; opts = @{ tashkeel = $true; brackets = $true; ref = $true } }) http://127.0.0.1:47813/api/x/quran/apply
+          Write-Host "QURAN ON WINDOWS: found=$($qa.found) changed=$($qa.changed)"
+          $fx = Invoke-RestMethod -Method Post -ContentType "application/json; charset=utf-8" -Body (& $J @{ op = "all"; body = "قال المؤلف في هذا`nالباب كلامًا`nحسنًا (1).`n(1) حاشية."; foot = "" }) http://127.0.0.1:47813/api/x/fix/page
+          Write-Host "FIX ON WINDOWS: joined=$($fx.stats.joined) notes=$($fx.stats.notes)"
+          & $edge --headless=new --disable-gpu --window-size=1440,900 --virtual-time-budget=20000 --screenshot="$pwd\screens\win\w01-home.png" "http://127.0.0.1:47813/"
+          Start-Sleep 3
+          & $edge --headless=new --disable-gpu --window-size=1440,900 --virtual-time-budget=20000 --screenshot="$pwd\screens\win\w02-book.png" "http://127.0.0.1:47813/#book:$($b):1"
+          Start-Sleep 3
+          & $edge --headless=new --disable-gpu --window-size=1440,900 --virtual-time-budget=20000 --screenshot="$pwd\screens\win\w03-search.png" "http://127.0.0.1:47813/#search"
+          Start-Sleep 3
+          & $edge --headless=new --disable-gpu --window-size=1440,900 --virtual-time-budget=20000 --screenshot="$pwd\screens\win\w04-xsearch.png" "http://127.0.0.1:47813/#xsearch"
+          Start-Sleep 3
+          Get-ChildItem screens/win | Format-Table Name,Length
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - name: Push Windows build to its own branch
+        shell: bash
+        run: |
+          mkdir -p /tmp/wout && cp out/MaktabatiShamela-Windows.zip /tmp/wout/ && cp out/*.exe /tmp/wout/ 2>/dev/null || true
+          cp screens/win/*.png /tmp/wout/ 2>/dev/null || true
+          cd /tmp/wout && git init -q && git checkout -q -b win
+          git config user.name "smoke-test" && git config user.email "smoke-test@users.noreply.github.com"
+          git add -A && git commit -qm "windows build ${GITHUB_SHA::7}" || exit 0
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" win:claude/maktabati-windows-build || true
+      - name: Upload Windows build
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: |
+            out/MaktabatiShamela-Windows.zip
+            out/*.exe
+            screens/win/
+
+  test-new-android:
+    needs: build
+    if: needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get APK from the CI branch
+        run: |
+          mkdir -p out
+          git fetch -q --depth 1 origin claude/maktabati-ci-apk
+          git show FETCH_HEAD:Maktabati.apk > out/Maktabati.apk
+          git show FETCH_HEAD:RasailFix.apk > out/RasailFix.apk || true
+          git show FETCH_HEAD:Kubaiti.apk > out/Kubaiti.apk 2>/dev/null || rm -f out/Kubaiti.apk
+          ls -la out
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on Android ${{ matrix.api }} (Samsung S24 Ultra-like screen)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disk-size: 3000M
+          disable-animations: true
+          script: |
+            mkdir -p screens
+            adb install -r out/Maktabati.apk
+            adb shell wm size 1440x3120 ; adb shell wm density 600 ; sleep 3
+            adb logcat -c
+            adb shell am start -W -n com.maktabati.app/.MainActivity || true
+            sleep 25 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-01-first-start.png
+            adb shell pm grant com.maktabati.app android.permission.POST_NOTIFICATIONS || true
+            adb shell mkdir -p /sdcard/Android/data/com.maktabati.app/files/demo
+            adb push testdata/sample.bok testdata/sample.epub /sdcard/Android/data/com.maktabati.app/files/demo/ || true
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'import'" ; sleep 30 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-02-import.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-03-home.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-04-books.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-05-read.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'toc,2'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-06-toc.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-07-settings.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'themes,modern'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-08-themes.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'modern,2'" ; sleep 9 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-09-modern-read.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'style,0'" ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'sources'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-10-sources.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gs'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-11-golden.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tahqiq'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-12-tahqiq.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'tts,2'" ; sleep 12 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-13-tts.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'saf'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-14-safahat.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'aj3'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-15-aljam3.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ytcap'" ; sleep 15 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-16-webview.png
+            adb shell settings put system font_scale 1.3 ; adb shell wm size 1080x2340 ; adb shell wm density 450 ; sleep 4
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-17-home-bigfont.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-18-read-bigfont.png
+            adb shell cmd uimode night yes ; sleep 3
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-19-home-night.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity ; sleep 6 ; adb shell input keyevent KEYCODE_HOME ; sleep 3 ; adb shell am start -W -n com.maktabati.app/.MainActivity ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-20-resume.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ext'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-30-ext.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'xs'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-31-xs-shamela.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'xp'" ; sleep 15 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-32-xp-shamela-page.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'xst'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-33-xs-turath.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'xpt'" ; sleep 15 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-34-xp-turath-page.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'xsa'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-35-xs-aljam3.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'xsk'" ; sleep 15 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-36-xs-ketab.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'xsg'" ; sleep 22 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-50-xs-golden.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'listen'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-51-listen.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'listenhide'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-52-listen-hidden.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'display'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-53-display.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'spell'" ; sleep 12 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-54-spell.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'foot2'" ; sleep 10 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-55-foot-mixed.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'quran'" ; sleep 12 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-56-quran.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ext'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-57-ext.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-58-home.png
+            if [ -s out/Kubaiti.apk ]; then adb install -r out/Kubaiti.apk && adb shell am start -W -n com.maktabati.kubaiti/com.maktabati.app.MainActivity ; sleep 90 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-60-lite-home.png ; adb shell am start -S -W -n com.maktabati.kubaiti/com.maktabati.app.MainActivity ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-61-lite-home2.png ; adb shell input tap 540 1300 ; sleep 5 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-62-lite-book.png ; fi
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ktbook'" ; sleep 12 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-36b-ketab-book.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ktread'" ; sleep 12 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-36c-ketab-read.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ktimp'" ; sleep 40 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-36d-ketab-import.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'books,-1'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-36e-books-after.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'trd'" ; sleep 30 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-37-trd.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'trdimp'" ; sleep 45 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-38-trd-import.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'iaf'" ; sleep 25 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-39-ia-fulltext.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'iade'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-40-ia-german.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'iabook'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-41-ia-book.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'scan'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-42-scan.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'foot'" ; sleep 10 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-43-foot.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'panel,2,1,3'" ; sleep 9 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-44-backgrounds.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'voice,2'" ; sleep 9 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-45-voice.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'pickcat'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-46-pickcat.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'sources'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-47-sources.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'importpage'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-48-importpage.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-49-home.png
+            adb shell cmd uimode night no ; adb shell settings put system font_scale 1.0
+            adb logcat -d > logcat.txt || true
+            echo "===== CRASHES =====" ; grep -n -A45 "FATAL EXCEPTION\|AndroidRuntime" logcat.txt | head -200 || echo "NO CRASH FOUND"
+            grep -q "FATAL EXCEPTION" logcat.txt && grep -n -A60 "FATAL EXCEPTION" logcat.txt > screens/a${{ matrix.api }}-crashes.txt || echo "NO CRASH FOUND" > screens/a${{ matrix.api }}-crashes.txt
+      - name: Push screens to a CI branch
+        if: always()
+        run: |
+          rm -rf /tmp/pb && mkdir -p /tmp/pb
+          cp -r screens /tmp/pb/ 2>/dev/null || true
+          cd /tmp/pb && git init -q && git checkout -q -b b
+          git -c user.name=ci -c user.email=ci@x add -A && git -c user.name=ci -c user.email=ci@x commit -qm "a${{ matrix.api }} ${GITHUB_SHA::7}" || exit 0
+          for i in 1 2 3; do git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" b:claude/maktabati-ci-a${{ matrix.api }} && break; sleep 5; done
+
+  save:
+    needs: [test-android-10, test-new-android, desktop-linux, desktop-windows]
+    if: "always() && !contains(github.event.head_commit.message, '[probe]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gather results from the CI branches
+        run: |
+          get() { mkdir -p "art/$2"; git fetch -q --depth 1 origin "$1" && git archive FETCH_HEAD | tar -x -C "art/$2" || echo "missing $1"; }
+          get claude/maktabati-ci-apk Maktabati-APK
+          get claude/maktabati-ci-a10 screens-a10
+          get claude/maktabati-ci-a34 screens-a34
+          get claude/maktabati-ci-a35 screens-a35
+          get claude/maktabati-desktop-shots screens-desktop
+          mkdir -p art/windows-build/screens/win
+          git fetch -q --depth 1 origin claude/maktabati-windows-build && git archive FETCH_HEAD | tar -x -C art/windows-build/screens/win --wildcards '*.png' || true
+          for a in art/screens-a34 art/screens-a35; do if [ -d $a/screens ]; then cp $a/screens/* $a/; fi; done
+          ls -R art | head -80
+      - name: Save screenshots and APK to the branch
+        run: |
+          ls -R art | head -50
+          git config user.name "smoke-test"
+          git config user.email "smoke-test@users.noreply.github.com"
+          collect() {
+            rm -rf screens && mkdir -p screens/desktop apk
+            cp art/screens-a10/screens/*.png screens/ 2>/dev/null || true
+            for a in art/screens-a3*; do cp $a/*.png $a/*.txt screens/ 2>/dev/null || true; done
+            grep -n -A60 "FATAL EXCEPTION" art/screens-a10/logcat.txt > screens/crashes.txt 2>/dev/null || echo "NO CRASH FOUND" > screens/crashes.txt
+            cp art/screens-desktop/*.png art/screens-desktop/*.txt screens/desktop/ 2>/dev/null || true
+            cp art/windows-build/screens/win/*.png screens/desktop/ 2>/dev/null || true
+            cp art/Maktabati-APK/Maktabati.apk apk/Maktabati.apk
+            cp art/Maktabati-APK/RasailFix.apk apk/RasailFix.apk || true
+          }
+          # صور الأندرويد في فرع مستقل أيضًا (لا تضيع إن تعارضت الدفعات)
+          collect
+          mkdir -p /tmp/ash && cp -r screens/* /tmp/ash/ && cp apk/Maktabati.apk /tmp/ash/
+          (cd /tmp/ash && git init -q && git checkout -q -b s && git add -A && git -c user.name=smoke -c user.email=s@x commit -qm "android shots ${GITHUB_SHA::7}" && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" s:claude/maktabati-android-shots) || true
+          for i in 1 2 3 4; do
+            git fetch -q origin "${GITHUB_REF_NAME}"
+            git checkout -q -f -B shots "origin/${GITHUB_REF_NAME}"
+            collect
+            git rm -rq --cached windows 2>/dev/null || true
+            git add -A screens apk
+            git commit -qm "Screenshots and APK for ${GITHUB_SHA::7} [skip ci]" || exit 0
+            git push -q origin "shots:${GITHUB_REF_NAME}" && exit 0
+            sleep 7
+          done

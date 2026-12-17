@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- لا يقلب النظام (مثل «الوضع الداكن للتطبيقات» في سامسونج) ألوان التطبيق: له ليله الخاص -->
+    <style name="AppTheme" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">#8A5A1C</item>
+        <item name="colorPrimaryVariant">#5A3E1B</item>
+        <item name="colorSecondary">#B08A44</item>
+        <item name="colorAccent">#B08A44</item>
+        <item name="android:statusBarColor">#F3E9D2</item>
+        <item name="android:navigationBarColor">#F3E9D2</item>
+        <item name="android:windowBackground">#F3E9D2</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
