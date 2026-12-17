@@ -478,7 +478,7 @@ jobs:
           Write-Host "TURATH AUTHORS ON WINDOWS: $($ta.Count)"
           $oc = Invoke-RestMethod http://127.0.0.1:47813/api/x/ocr/status
           Write-Host "OCR STATUS: tesseract=$($oc.tesseract) arabic=$($oc.arabic)"
-          $J = { param($o) [Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Depth 6)) }
+          $J = { param($o) , ([Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Depth 6))) }
           $txt = "قال الله تعالى: ﴿إنا أعطيناك الكوثر﴾ وقال النبي صلى الله عليه وسلم: «إنما الأعمال بالنيات»."
           $cl = Invoke-RestMethod -Method Post -ContentType "application/json; charset=utf-8" -Body (& $J @{ text = $txt }) http://127.0.0.1:47813/api/tq/extract
           Write-Host "TAHQIQ EXTRACT ON WINDOWS: $($cl.claims.Count) claims"

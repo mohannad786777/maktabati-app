@@ -553,7 +553,7 @@ final class DeskMore {
     // ================================================================== صفحات (هنداوي): المؤلفون والبحث داخل كتب مؤلف
     static JSONArray hwAuthors(String q) throws Exception {
         String h = Mcp.page("https://www.safahat.org/search/keyword/" + URLEncoder.encode(q, "UTF-8").replace("+", "%20") + "/", null);
-        Matcher m = Pattern.compile("(?s)href=\"(?:https://www\\.safahat\\.org)?/contributors/(\\d+)/\"[^>]*>(.*?)</a>").matcher(h);
+        Matcher m = Pattern.compile("(?s)href=['\"](?:https://www\\.safahat\\.org)?/contributors/(\\d+)/['\"][^>]*>(.*?)</a>").matcher(h);
         LinkedHashMap<String, String[]> map = new LinkedHashMap<>();
         Map<String, Integer> cnt = new HashMap<>();
         String k = Arabic.indexForm(q);
@@ -566,7 +566,7 @@ final class DeskMore {
     }
     static List<String[]> hwAuthorBooks(String id) throws Exception {
         String h = hwGet("https://www.safahat.org/contributors/" + id + "/");
-        Matcher m = Pattern.compile("(?s)href=\"(?:https://www\\.safahat\\.org)?/books/(\\d+)/\"[^>]*>(.*?)</a>").matcher(h);
+        Matcher m = Pattern.compile("(?s)href=['\"](?:https://www\\.safahat\\.org)?/books/(\\d+)/['\"][^>]*>(.*?)</a>").matcher(h);
         LinkedHashMap<String, String[]> map = new LinkedHashMap<>();
         while (m.find()) { String t = htmlToText(m.group(2)).trim(); if (t.isEmpty() || t.length() > 150) continue; map.putIfAbsent(m.group(1), new String[]{m.group(1), t}); }
         return new ArrayList<>(map.values());
@@ -1146,7 +1146,7 @@ final class DeskMore {
     static String hwGet(String u) throws Exception { String h = hwCache.get(u); if (h == null) { h = Mcp.page(u, null); hwCache.put(u, h); } return h; }
     static JSONObject hwInBook(String id, String q) throws Exception {
         String h = hwGet("https://www.safahat.org/books/" + id + "/");
-        Matcher m = Pattern.compile("href=\"(?:https://www\\.safahat\\.org)?/books/" + id + "/(\\d+)/\"[^>]*>(.*?)</a>").matcher(h);
+        Matcher m = Pattern.compile("href=['\"](?:https://www\\.safahat\\.org)?/books/" + id + "/(\\d+)/['\"][^>]*>(.*?)</a>").matcher(h);
         LinkedHashMap<Integer, String> ch = new LinkedHashMap<>();
         while (m.find()) ch.putIfAbsent(Integer.parseInt(m.group(1)), htmlToText(m.group(2)));
         if (ch.isEmpty()) for (int i = 1; i <= 40; i++) ch.put(i, "الفصل " + i);
