@@ -1,0 +1,22 @@
+
+################ safahat keyword
+200 62160
+contributor ids 104 ['80628197', '80628197', '80628197', '80628197', '80628197']
+book ids 102 ['83714147', '14168268', '61626204', '94052417', '74705717']
+'                     <h2>الكتب</h2>\n                            <ul class="list">\n                                <li>\n                                    <a href=\'/books/83714147/\'>شمس النهار</a>\n                                        &middot;\nبقلم                                        <a href=\'/contributors/80628197/\'>توفيق الحكيم</a>                                </li>\n                                <li>\n                                    <a href=\'/books/14168268/\'>مصير صرصار</a>\n                             '
+"f='/contributors/80628197/'>توفيق الحكيم</a>                                </li>\n                                <li>\n                                    <a href='/books/14168268/'>مصير صرصار</a>\n                                        &middot;\nبقلم                                        <a href='/contributors/80628197/'>توفيق الحكيم</a>                                </li>\n                                <li>\n                                    <a href='/books/61626204/'>تحت المصباح الأخضر</a>\n                     "
+script json? 9 has __NEXT_DATA__ False
+'   <button type="submit" class="button">ابحث</button>\n                    </div>\n                </div>\n                <!--form-->\n                <div class="searchResults">\n                    <h2>نتائج البحث</h2>\n\n                            <h2>الكتب</h2>\n                            <ul class="list">\n                                <li>\n                                    <a href=\'/books/83714147/\'>شمس النهار</a>\n                                        &middot;\nبقلم                                        <a href=\'/contributors/80628197/\'>توفيق الحكيم</a>                                </l'
+
+################ safahat title
+200 28805
+contributor ids 4 ['58420859', '27181903', '97571481', '36429484']
+book ids 3 ['58318572', '52758494', '91520240']
+'ب</h2>\n                            <ul class="list">\n                                <li>\n                                    <a href=\'/books/58318572/\'>ثورة المعتزل: دراسة في أدب توفيق الحكيم</a>\n                                        &middot;\nبقلم                                        <a href=\'/contributors/58420859/\'>غالي شكري</a>                                </li>\n                                <li>\n                                    <a href=\'/books/52758494/\'>مسرح توفيق الحكيم</a>\n                         '
+"contributors/58420859/'>غالي شكري</a>                                </li>\n                                <li>\n                                    <a href='/books/52758494/'>مسرح توفيق الحكيم</a>\n                                        &middot;\nبقلم                                        <a href='/contributors/27181903/'>محمد مندور</a>                                </li>\n                                <li>\n                                    <a href='/books/91520240/'>توفيق الحكيم</a>\n                             "
+script json? 9 has __NEXT_DATA__ False
+'   <button type="submit" class="button">ابحث</button>\n                    </div>\n                </div>\n                <!--form-->\n                <div class="searchResults">\n                    <h2>نتائج البحث</h2>\n\n                            <h2>الكتب</h2>\n                            <ul class="list">\n                                <li>\n                                    <a href=\'/books/58318572/\'>ثورة المعتزل: دراسة في أدب توفيق الحكيم</a>\n                                        &middot;\nبقلم                                        <a href=\'/contributors/58420859/\'>غالي شكري</a>         '
+
+################ golden
+200 0.621214
+site 200 0.572510
