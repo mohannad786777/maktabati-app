@@ -125,7 +125,7 @@ function renderXSearch(t) {
         st.loading = r + 1 < rounds && res.more; show(); // تظهر النتائج دفعة دفعة
         if (!res.more) break;
       }
-    } catch (e) { st.err = e.message || String(e); if (e.keep) st.items = st.items.concat(e.keep); }
+    } catch (e) { if (seq !== st.seq) return; st.err = e.message || String(e); if (e.keep) st.items = st.items.concat(e.keep); }
     st.loading = false; show();
   };
   const show = () => {
