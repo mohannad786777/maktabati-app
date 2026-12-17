@@ -188,14 +188,14 @@ async function xsFetch(st, q, pg) {
       items.push(xItem("sh", bid, pid, title, author + "  " + ref, snip, author));
     }
     more = items.length >= 10; total = "";
-  } else if ((src === "turath" || src === "golden") && mode === "content") {
+  } else if (src === "turath" && mode === "content") {
     let u = "https://api.turath.io/search?q=" + encodeURIComponent(exactQ) + "&ver=3&page=" + pg;
     if (f.cat && src === "turath") u += "&cat_id=" + f.cat.id; if (f.author) u += "&author_id=" + f.author.id; if (f.book) u += "&book_id=" + f.book.id;
     const r = await pxj(u);
     (r.data || []).forEach(x => {
       let meta = {}; try { meta = JSON.parse(x.meta || "{}"); } catch (e) { }
       const loc = (meta.vol && meta.vol !== "0" ? "ج " + meta.vol + "، " : "") + "ص " + meta.page, hd = meta.headings || [];
-      items.push(xItem(src === "golden" ? "gs" : "tr", x.book_id, meta.page_id, meta.book_name, (meta.author_name || "") + "  •  " + loc + (hd.length ? "  •  " + hd[hd.length - 1] : ""), stripH(x.snip || x.text), meta.author_name));
+      items.push(xItem("tr", x.book_id, meta.page_id, meta.book_name, (meta.author_name || "") + "  •  " + loc + (hd.length ? "  •  " + hd[hd.length - 1] : ""), stripH(x.snip || x.text), meta.author_name));
     });
     total = arNum(r.count || 0) + " صفحة مطابقة"; more = pg * 10 < (r.count || 0) && (r.data || []).length > 0;
   } else if ((src === "shamela" || src === "turath") && mode !== "content") {
