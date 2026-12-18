@@ -343,6 +343,7 @@ jobs:
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'catsearchrun,العلم نور'" ; sleep 10 ; adb exec-out screencap -p > screens/83-cat-search-results.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ocrmenu'" ; sleep 5 ; adb exec-out screencap -p > screens/84-ocr-menu.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gspick,ابن رشد'" ; sleep 30 ; adb exec-out screencap -p > screens/85-golden-pick.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsx,سيد قطب,القصة في القرآن'" ; sleep 90 ; adb exec-out screencap -p > screens/88-golden-own-content.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsbatch,ابن رشد,3'" ; sleep 150 ; adb exec-out screencap -p > screens/86-golden-batch.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'trbatch,ابن رجب,2'" ; sleep 90 ; adb exec-out screencap -p > screens/87-turath-batch.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings2'" ; sleep 6 ; adb exec-out screencap -p > screens/97a-theme-branches.png

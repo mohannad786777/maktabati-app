@@ -470,6 +470,7 @@ public class MainActivity extends AppCompatActivity {
                 case "catsearch": { Screen s = new Screen(BOOKS); s.cat = lib.pendingCat(); navigate(s); handler.postDelayed(() -> catSearchDialog(lib.pendingCat()), 800); break; }
                 case "catsearchrun": { Search s = newSearch(p[1]); s.smart = true; s.scopeCat = lib.pendingCat(); s.scopeLabel = "قسم: " + lib.catName(lib.pendingCat()); runSearchAsync(s); break; }
                 case "ocrmenu": ocrMenu(); break;
+                case "gsx": { prefs.edit().putBoolean("gs_own", true).apply(); gsxAuthor = p[1]; gsxCat = -1; gsxBook = ""; openXs(XS_GOLDEN, p[2], 0, null); xsMode = 0; xsLoad(true); break; }
                 case "gspick": { gsMode = 1; gsQ = p[1]; gsCat = -1; pickMode = true; picked.clear(); navigate(new Screen(GS)); gsLoad(true); break; }
                 case "gsbatch": {
                     final String q = p[1]; final int n = Integer.parseInt(p[2]);
@@ -10382,10 +10383,25 @@ public class MainActivity extends AppCompatActivity {
     private void renderXs() {
         headerTitle.setText("البحث في " + xsName());
         if (xsSrc == XS_GOLDEN && xsMode == 0) {
-            TextView gh = text("تنبيه: موقع الذهبية لا يتيح البحث في المضمون. فالنتائج هنا من نصوص «تراث» (نحو ١٠ آلاف كتاب من كتب الشاملة)، لا من بقية كتب الذهبية (نحو ٣٤ ألفًا). للبحث في نص كتاب من الذهبية: استورده ثم ابحث فيه. وللبحث بأسماء كتبها ومؤلفيها اختر «أسماء الكتب» أو «المؤلفون».", 12, muted, false);
+            boolean own = prefs.getBoolean("gs_own", true);
+            contentContainer.addView(segmented(new String[]{"في نصوص كتب الذهبية نفسها", "عبر نصوص تراث"}, own ? 0 : 1, i -> { prefs.edit().putBoolean("gs_own", i == 0).apply(); xsItems.clear(); xsTotal = ""; xsErr = null; refreshKeepingScroll(); }), withBottom(matchWrap(), 6));
+            TextView gh = text(own
+                    ? "موقع الذهبية لا يتيح البحث في المضمون، فالتطبيق ينزّل كتب المؤلف أو القسم الذي تحدّده (أول ١٠ كتب، وتُحفظ مؤقتًا) ويبحث في نصوصها هنا. حدّد مؤلفًا أو قسمًا أو كتابًا من الذهبية أولًا."
+                    : "النتائج هنا من نصوص «تراث» (نحو ١٠ آلاف كتاب من كتب الشاملة)، لا من بقية كتب الذهبية. للبحث في كتب الذهبية نفسها اختر «في نصوص كتب الذهبية نفسها».", 12, muted, false);
             gh.setLineSpacing(dp(2), 1f);
             gh.setPadding(dp(4), 0, dp(4), dp(8));
             contentContainer.addView(gh);
+            if (own) {
+                HorizontalScrollView hs = new HorizontalScrollView(this);
+                hs.setHorizontalScrollBarEnabled(false);
+                LinearLayout fr = newLin();
+                fr.setOrientation(LinearLayout.HORIZONTAL); fr.setBaselineAligned(false);
+                fr.addView(xsChip("مؤلف الذهبية", gsxAuthor, () -> inputDialog("مؤلف في الذهبية", "اسم المؤلف أو جزء منه", gsxAuthor, n -> { gsxAuthor = n.trim(); refreshKeepingScroll(); if (!xsQ.isEmpty()) xsLoad(true); }), () -> gsxAuthor = ""));
+                fr.addView(xsChip("قسم الذهبية", gsxCatName, this::gsxPickCat, () -> { gsxCat = -1; gsxCatName = ""; }));
+                fr.addView(xsChip("كتاب الذهبية", gsxBook, () -> inputDialog("كتاب في الذهبية", "اسم الكتاب أو جزء منه", gsxBook, n -> { gsxBook = n.trim(); refreshKeepingScroll(); if (!xsQ.isEmpty()) xsLoad(true); }), () -> gsxBook = ""));
+                hs.addView(fr);
+                contentContainer.addView(hs, withBottom(matchWrap(), 8));
+            }
         }
         String[] modes = xsModes();
         if (xsMode >= modes.length) xsMode = 0;
@@ -10422,6 +10438,7 @@ public class MainActivity extends AppCompatActivity {
                 contentContainer.addView(h);
             }
             // التصفية: القسم، والمؤلف، والكتاب (والمكتبة في الجامع)
+            if (!(xsSrc == XS_GOLDEN && prefs.getBoolean("gs_own", true))) {
             HorizontalScrollView hs = new HorizontalScrollView(this);
             hs.setPadding(0, dp(2), 0, dp(4));
             hs.setClipToPadding(false);
@@ -10434,6 +10451,7 @@ public class MainActivity extends AppCompatActivity {
             if (xsSrc == XS_ALJAM3) fr.addView(xsChip("المكتبة", xsLibName, this::xsPickLib, () -> { xsLibId = -1; xsLibName = ""; }));
             hs.addView(fr);
             contentContainer.addView(hs, withBottom(matchWrap(), 8));
+            }
         } else if (xsSrc == XS_KETAB) {
             LinearLayout kr = newLin();
             kr.setOrientation(LinearLayout.HORIZONTAL); kr.setBaselineAligned(false);
@@ -10604,6 +10622,10 @@ public class MainActivity extends AppCompatActivity {
         List<String[]> got = new ArrayList<>();
         String total = null;
         boolean more = false;
+            if (src == XS_GOLDEN && mode == 0 && prefs.getBoolean("gs_own", true)) {
+                if (pg > 1) return new Object[]{got, null, false};
+                return gsxSearch(q);
+            }
             if (src == XS_SHAMELA && mode == 0) {
                 StringBuilder f = new StringBuilder("term=").append(enc(q)).append("&page=").append(pg);
                 if (xsCatId > 0) f.append("&aqsam%5B%5D=").append(xsCatId);
@@ -10781,6 +10803,7 @@ public class MainActivity extends AppCompatActivity {
                 break;
             }
             case "gsbook": try { gsBookDialog(new JSONObject(it[6])); } catch (Exception ignored) { } break;
+            case "gsx": gsxPage(it); break;
             case "ktbook": ketabBookDialog(Long.parseLong(it[4]), it[1], it[2]); break;
             case "ktauthor": { xsMode = 0; xsQ = it[1].replace("✍ ", ""); xsItems.clear(); refreshKeepingScroll(); xsLoad(true); break; }
             case "kt": openXp(XS_KETAB, it[4], it[5], it[1], it[2]); break;
@@ -13765,5 +13788,120 @@ public class MainActivity extends AppCompatActivity {
         } catch (Throwable e) { r.append("ERROR ").append(e).append("\n"); android.util.Log.w("Maktabati", "demo: exporttest", e); }
         try (OutputStream o = new FileOutputStream(new File(dir, "export-report.txt"))) { o.write(r.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
         android.util.Log.w("Maktabati", "EXPORT REPORT\n" + r);
+    }
+
+    // ---------------------------------------------------------------- البحث في نصوص كتب الذهبية نفسها (لا عبر تراث)
+    private String gsxAuthor = "", gsxBook = "", gsxCatName = "";
+    private long gsxCat = -1;
+
+    private void gsxPickCat() {
+        busyDialog("جارٍ جلب أقسام الذهبية…", () -> gsData(new JSONObject(Mcp.page(GS_API + "/guest/category", null))), o -> {
+            JSONArray a = (JSONArray) o;
+            List<String> l = new ArrayList<>();
+            List<Runnable> r = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject c = a.optJSONObject(i);
+                if (c == null || !c.optBoolean("status", true)) continue;
+                JSONObject tr = c.optJSONObject("translate");
+                String nm = tr != null && tr.optJSONObject("categorynametrans") != null ? tr.optJSONObject("categorynametrans").optString("ar", c.optString("categoryname")) : c.optString("categoryname");
+                l.add(nm + "  (" + arNum(c.optInt("books_count")) + ")");
+                r.add(() -> { gsxCat = c.optLong("categoryid"); gsxCatName = nm; refreshKeepingScroll(); if (!xsQ.isEmpty()) xsLoad(true); });
+            }
+            showSheet("أقسام الشاملة الذهبية", l, r);
+        });
+    }
+
+    /** يُنزَّل كتاب الذهبية EPUB مرة ويُحفظ مؤقتًا (آخر ٣٠ كتابًا)، ثم يُقرأ لكل بحث */
+    private Book gsxBookText(long id) throws Exception {
+        File dir = new File(getCacheDir(), "gs-cache");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        File f = new File(dir, id + ".epub");
+        if (!f.isFile() || f.length() < 100) {
+            JSONObject b = new JSONObject(Mcp.page(GS_API + "/guest/book/" + id, null)).getJSONObject("data");
+            String url = b.optString("fileurl").replace("com//storage", "com/storage");
+            if (url.isEmpty()) throw new Exception("غير متاح للتنزيل");
+            File tmp = new File(dir, id + ".part");
+            Mcp.download(url, tmp, null);
+            if (!tmp.renameTo(f)) throw new IOException("تعذّر الحفظ المؤقت");
+            File[] all = dir.listFiles((d, n) -> n.endsWith(".epub"));
+            if (all != null && all.length > 30) {
+                java.util.Arrays.sort(all, (x, y) -> Long.compare(x.lastModified(), y.lastModified()));
+                for (int i = 0; i < all.length - 30; i++) //noinspection ResultOfMethodCallIgnored
+                    all[i].delete();
+            }
+        } else //noinspection ResultOfMethodCallIgnored
+            f.setLastModified(System.currentTimeMillis());
+        List<Book> got = Importer.importFile(f, id + ".epub", x -> { });
+        if (got.isEmpty()) throw new Exception("كتاب فارغ");
+        return got.get(0);
+    }
+
+    private Object[] gsxSearch(String q0) throws Exception {
+        List<String[]> got = new ArrayList<>();
+        if (gsxAuthor.isEmpty() && gsxCat < 0 && gsxBook.isEmpty()) throw new Exception("حدّد مؤلفًا أو قسمًا أو كتابًا من الذهبية، ثم ابحث");
+        StringBuilder u = new StringBuilder(GS_API + "/guest/book?page=1");
+        if (!gsxAuthor.isEmpty()) u.append("&filter%5Bauthor.authorname%5D=").append(java.net.URLEncoder.encode(gsxAuthor, "UTF-8").replace("+", "%20"));
+        if (!gsxBook.isEmpty()) u.append("&filter%5Bbookname%5D=").append(java.net.URLEncoder.encode(gsxBook, "UTF-8").replace("+", "%20"));
+        if (gsxCat > 0) u.append("&filter%5Bcategories.categoryid%5D=").append(gsxCat);
+        JSONArray a = gsData(new JSONObject(Mcp.page(u.toString(), null)));
+        if (a.length() == 0) throw new Exception("لا كتب في الذهبية بهذا التحديد");
+        final String q = q0.replace("\"", " ").trim();
+        List<String> words = new ArrayList<>();
+        for (String w : Arabic.indexForm(q).split(" ")) if (!w.isEmpty()) words.add(w);
+        if (words.isEmpty()) throw new Exception("اكتب كلمة للبحث");
+        int n = Math.min(10, a.length());
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(3);
+        List<java.util.concurrent.Future<List<String[]>>> fs = new ArrayList<>();
+        final List<String> errs = java.util.Collections.synchronizedList(new ArrayList<>());
+        for (int i = 0; i < n; i++) {
+            JSONObject b = a.getJSONObject(i);
+            final long id = b.optLong("bookid");
+            final String title = b.optString("bookname");
+            fs.add(ex.submit(() -> {
+                List<String[]> hits = new ArrayList<>();
+                try {
+                    Book bk = gsxBookText(id);
+                    String au = gsAuthors.getOrDefault(id, bk.author == null ? "" : bk.author);
+                    for (int p = 0; p < bk.pages.size() && hits.size() < 40; p++) {
+                        Book.Page pg = bk.pages.get(p);
+                        String t = (pg.body == null ? "" : pg.body) + "\n" + (pg.foot == null ? "" : pg.foot);
+                        String norm = Arabic.indexForm(t);
+                        boolean all = true;
+                        for (String w : words) if (!norm.contains(w)) { all = false; break; }
+                        if (!all) continue;
+                        String flat = t.replace("\n", " ");
+                        int at = Arabic.indexForm(flat).indexOf(words.get(0));
+                        String snip = flat.length() <= 420 ? flat : flat.substring(Math.max(0, Math.min(flat.length() - 1, at - 140)), Math.min(flat.length(), Math.max(0, at - 140) + 420));
+                        String label = pg.page == null || pg.page.isEmpty() ? String.valueOf(p + 1) : pg.page;
+                        hits.add(new String[]{"gsx", title, (au.isEmpty() ? "" : "✍ " + au + "  •  ") + "ص " + label + "  •  الذهبية", android.text.TextUtils.htmlEncode(snip), String.valueOf(id), String.valueOf(p), t});
+                    }
+                } catch (Exception e) { errs.add(shorten(title, 30) + ": " + e.getMessage()); }
+                return hits;
+            }));
+        }
+        for (java.util.concurrent.Future<List<String[]>> f : fs) try { got.addAll(f.get()); } catch (Exception ignored) { }
+        ex.shutdown();
+        String total = arNum(got.size()) + " موضعًا في أول " + arNum(n) + " كتب من الذهبية" + (a.length() > n ? " (ضيّق التحديد للبحث في غيرها)" : "") + (errs.isEmpty() ? "" : "  •  تعذّر " + arNum(errs.size()));
+        return new Object[]{got, total, false};
+    }
+
+    /** صفحة من نتيجة الذهبية: النص كاملًا هنا، ومعه استيراد الكتاب */
+    private void gsxPage(String[] it) {
+        LinearLayout v = dialogBox(it[1]);
+        v.addView(text(it[2], 12.5f, muted, false), withBottom(matchWrap(), 8));
+        TextView t = text(it[6], 16, text, false);
+        t.setLineSpacing(dp(5), 1f);
+        t.setTextIsSelectable(true);
+        if (readingFace != null) t.setTypeface(readingFace);
+        v.addView(t, withBottom(matchWrap(), 12));
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(wrapScroll(v)).create();
+        TextView imp = button("⬇ استيراد الكتاب إلى مكتبتي", solid, solid, onSolid, 10, 14.5f);
+        imp.setOnClickListener(x -> { dlg.dismiss(); try { gsBook(Long.parseLong(it[4])); } catch (Exception ignored) { } });
+        TextView cp = button("📋 نسخ النص مع المرجع", card, neutralBorder, text, 10, 13.5f);
+        cp.setOnClickListener(x -> { copyText(it[6].trim() + "\n\n[" + it[1] + "، " + it[2].replace("  •  ", "، ") + "]"); toast("نُسخ ✓"); });
+        v.addView(imp, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)), 6));
+        v.addView(cp, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        showDialog(dlg);
     }
 }
