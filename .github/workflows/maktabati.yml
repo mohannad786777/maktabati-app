@@ -335,6 +335,16 @@ jobs:
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsbook'" ; sleep 15 ; adb exec-out screencap -p > screens/95d-golden-book.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsimp'" ; sleep 60 ; adb exec-out screencap -p > screens/95e-golden-imported.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'safauth'" ; sleep 25 ; adb exec-out screencap -p > screens/96-safahat-authors.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'exporttest'" ; sleep 45 ; adb shell cat /sdcard/Android/data/com.maktabati.app/files/demo-out/export-report.txt > screens/export-report.txt || true ; cat screens/export-report.txt || true
+            adb pull /sdcard/Android/data/com.maktabati.app/files/demo-out screens/demo-out || true
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'exportdlg,2'" ; sleep 6 ; adb exec-out screencap -p > screens/80-export-dialog.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'exportall'" ; sleep 6 ; adb exec-out screencap -p > screens/81-export-multi.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'catsearch'" ; sleep 6 ; adb exec-out screencap -p > screens/82-cat-search.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'catsearchrun,العلم نور'" ; sleep 10 ; adb exec-out screencap -p > screens/83-cat-search-results.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ocrmenu'" ; sleep 5 ; adb exec-out screencap -p > screens/84-ocr-menu.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gspick,ابن رشد'" ; sleep 30 ; adb exec-out screencap -p > screens/85-golden-pick.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsbatch,ابن رشد,3'" ; sleep 150 ; adb exec-out screencap -p > screens/86-golden-batch.png
+            adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'trbatch,ابن رجب,2'" ; sleep 90 ; adb exec-out screencap -p > screens/87-turath-batch.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings2'" ; sleep 6 ; adb exec-out screencap -p > screens/97a-theme-branches.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'themes,modern'" ; sleep 8 ; adb exec-out screencap -p > screens/97b-theme-modern-open.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'sources'" ; sleep 6 ; adb exec-out screencap -p > screens/98-sources.png

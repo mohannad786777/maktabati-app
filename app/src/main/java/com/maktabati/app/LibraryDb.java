@@ -330,6 +330,13 @@ public class LibraryDb extends SQLiteOpenHelper {
     /** هل في المكتبة كتاب مصدره يبدأ بهذا (مثل كتاب من الجامع) */
     public boolean hasSource(String prefix) { return bookBySource(prefix) > 0; }
 
+    /** هل في المكتبة كتاب مصدره هذا بعينه (لا ما يبدأ به): لتخطّي المكرر في الاستيراد الجماعي */
+    public long bookBySourceExact(String src) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id FROM books WHERE src = ? OR substr(src, 1, ?) = ? ORDER BY id DESC LIMIT 1", new String[]{src, String.valueOf(src.length() + 1), src + ":"})) {
+            return c.moveToFirst() ? c.getLong(0) : -1;
+        }
+    }
+
     public long bookBySource(String prefix) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT id FROM books WHERE substr(src, 1, ?) = ? ORDER BY id DESC LIMIT 1", new String[]{String.valueOf(prefix.length()), prefix})) {
             return c.moveToFirst() ? c.getLong(0) : -1;

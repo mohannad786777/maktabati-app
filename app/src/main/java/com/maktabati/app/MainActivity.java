@@ -283,6 +283,8 @@ public class MainActivity extends AppCompatActivity {
         long scopeBook = -1, scopeCat = -1;
         String scopeLabel = "كل المكتبة";
         String fts; // البحث المتقدم: استعلام جاهز
+        boolean smart;            // ذكي: تُقدَّم الصفحات التي جاءت فيها الكلمات متتالية
+        List<Long> scopeIds;      // نطاق كتب بعينها (مؤلف داخل قسم)
         int hits;
         long ms;
         final List<String> words = new ArrayList<>(), negatives = new ArrayList<>();
@@ -462,6 +464,37 @@ public class MainActivity extends AppCompatActivity {
                     break;
                 }
                 case "home": render(current); break;
+                case "exportdlg": exportBooks(demoBook(p[1]), -1); break;
+                case "exportall": exportBooks(-1, -1); break;
+                case "exporttest": new Thread(this::demoExportTest).start(); break;
+                case "catsearch": { Screen s = new Screen(BOOKS); s.cat = lib.pendingCat(); navigate(s); handler.postDelayed(() -> catSearchDialog(lib.pendingCat()), 800); break; }
+                case "catsearchrun": { Search s = newSearch(p[1]); s.smart = true; s.scopeCat = lib.pendingCat(); s.scopeLabel = "قسم: " + lib.catName(lib.pendingCat()); runSearchAsync(s); break; }
+                case "ocrmenu": ocrMenu(); break;
+                case "gspick": { gsMode = 1; gsQ = p[1]; gsCat = -1; pickMode = true; picked.clear(); navigate(new Screen(GS)); gsLoad(true); break; }
+                case "gsbatch": {
+                    final String q = p[1]; final int n = Integer.parseInt(p[2]);
+                    new Thread(() -> {
+                        try {
+                            JSONArray a = gsData(new JSONObject(Mcp.page(GS_API + "/guest/book?page=1&filter%5Bauthor.authorname%5D=" + java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20"), null)));
+                            List<BatchJob> jobs = new ArrayList<>();
+                            for (int i = 0; i < a.length() && jobs.size() < n; i++) { JSONObject b = a.getJSONObject(i); jobs.add(gsJob(b.optLong("bookid"), b.optString("bookname"), "")); }
+                            runOnUiThread(() -> { long c = -1; for (LibraryDb.Cat x : lib.cats()) if (x.name.equals(q)) c = x.id; if (c < 0) c = lib.addCat(q); runBatch("الشاملة الذهبية", jobs, c); });
+                        } catch (Exception e) { android.util.Log.w("Maktabati", "demo: gsbatch " + e); }
+                    }).start();
+                    break;
+                }
+                case "trbatch": {
+                    final int n = Integer.parseInt(p[2]);
+                    new Thread(() -> {
+                        try {
+                            turathMeta();
+                            List<BatchJob> jobs = new ArrayList<>();
+                            for (TBook b : trdFilter(p[1], 1, -1, -1)) { if (b.pages < 400) jobs.add(trJob(b)); if (jobs.size() >= n) break; }
+                            runOnUiThread(() -> runBatch("المكتبة الشاملة", jobs, lib.addCat("دفعة الشاملة")));
+                        } catch (Exception e) { android.util.Log.w("Maktabati", "demo: trbatch " + e); }
+                    }).start();
+                    break;
+                }
                 case "books": { Screen s = new Screen(BOOKS); s.cat = Long.parseLong(p[1]); navigate(s); break; }
                 case "read": { long b = demoBook(p[1]); openBook(b, p.length > 2 ? Integer.parseInt(p[2]) : -1, ""); break; }
                 case "toc": { Screen s = new Screen(TOC); s.book = demoBook(p[1]); s.pno = 0; navigate(s); break; }
@@ -1272,6 +1305,19 @@ public class MainActivity extends AppCompatActivity {
             r.addView(m, weighted(44, 4, 0));
             contentContainer.addView(r, withBottom(matchWrap(), 10));
         }
+        if (sc.cat >= 0 || lib.bookCount() > 0) {
+            LinearLayout tr = newLin();
+            tr.setOrientation(LinearLayout.HORIZONTAL); tr.setBaselineAligned(false);
+            if (sc.cat >= 0) {
+                TextView cs = button("🔍 بحث متقدم في كتبه", card, neutralBorder, ink, 12, 13.5f);
+                cs.setOnClickListener(v -> catSearchDialog(sc.cat));
+                tr.addView(cs, weighted(42, 0, 3));
+            }
+            TextView ex = button(sc.cat >= 0 ? "⬆ تصدير كتبه" : "⬆ تصدير كتب…", card, neutralBorder, ink, 12, 13.5f);
+            ex.setOnClickListener(v -> exportBooks(-1, sc.cat));
+            tr.addView(ex, weighted(42, sc.cat >= 0 ? 3 : 0, 0));
+            contentContainer.addView(tr, withBottom(matchWrap(), 10));
+        }
         final LinearLayout listBox = newLin();
         listBox.setOrientation(LinearLayout.VERTICAL);
         EditText filter = new EditText(this);
@@ -1545,6 +1591,7 @@ public class MainActivity extends AppCompatActivity {
         labels.add(isFav(id) ? "💔 إزالة من المفضلة" : "❤ إضافة إلى المفضلة"); acts.add(() -> { toggleFav(id); refreshKeepingScroll(); });
         labels.add("🔍 بحث في هذا الكتاب"); acts.add(() -> searchInBook(id));
         labels.add("🎧 إرسال إلى ElevenReader"); acts.add(() -> exportDialog(id, b.lastPg));
+        labels.add("⬆ تصدير: الشاملة 3.65، Word، EPUB، نص"); acts.add(() -> exportBooks(id, -1));
         labels.add("🗂 نقل إلى قسم آخر"); acts.add(() -> moveDialog(id));
         labels.add("✎ تعديل العنوان والمؤلف"); acts.add(() -> renameDialog(id));
         labels.add("🛠 أدوات الكتاب: تحرير، فهرسة، تنظيف، فرز…"); acts.add(() -> bookTools(id, b.lastPg));
@@ -3013,6 +3060,7 @@ public class MainActivity extends AppCompatActivity {
         Search s = new Search();
         s.query = raw;
         s.exact = optExact; s.any = optAny && !optExact; s.whole = optWhole; s.bodyOnly = optBodyOnly;
+        s.smart = !s.exact && !s.any;
         for (String w : raw.trim().split("\\s+")) {
             if ((w.startsWith("-") || w.startsWith("−")) && w.length() > 1) s.negatives.add(w.substring(1));
             else if (!w.isEmpty()) s.words.add(w);
@@ -3071,6 +3119,7 @@ public class MainActivity extends AppCompatActivity {
         }
         String filter = null;
         if (s.scopeBook >= 0) filter = "(" + s.scopeBook + ")";
+        else if (s.scopeIds != null && !s.scopeIds.isEmpty()) filter = "(" + TextUtils.join(",", s.scopeIds) + ")";
         else if (s.scopeCat >= 0) filter = "(SELECT id FROM books WHERE cat = " + s.scopeCat + ")";
         List<long[]> rows;
         try {
@@ -3104,7 +3153,27 @@ public class MainActivity extends AppCompatActivity {
             s.hits++;
         }
         s.groups.addAll(groups.values());
+        if (s.smart && !s.exact && !s.any && s.fts == null && s.words.size() > 1 && !s.groups.isEmpty()) smartRank(s, s.scopeCat >= 0 || s.scopeIds != null ? 1500 : 600);
         s.ms = System.currentTimeMillis() - t0;
+    }
+
+    /** الترتيب الذكي: الصفحات التي جاءت فيها الكلمات متتالية أولًا، ثم الأقرب، والكتب بحسب أفضل صفحاتها */
+    private void smartRank(Search s, int budget) {
+        final Map<Long, Integer> best = new HashMap<>();
+        int left = budget;
+        for (Group g : s.groups) {
+            final Map<long[], Integer> sc = new HashMap<>();
+            int b = 0;
+            for (long[] h : g.hits) {
+                int v = 0;
+                if (left-- > 0) { Object[] pg = lib.pageById(h[0]); if (pg != null) v = phraseScore(pg[2] + " " + pg[3], s.query); }
+                sc.put(h, v);
+                b = Math.max(b, v);
+            }
+            java.util.Collections.sort(g.hits, (x, y) -> sc.get(y) - sc.get(x));
+            best.put(g.book, b);
+        }
+        java.util.Collections.sort(s.groups, (x, y) -> best.get(y.book) - best.get(x.book));
     }
 
     private void renderResults(Screen sc) {
@@ -3397,7 +3466,9 @@ public class MainActivity extends AppCompatActivity {
             if (f.exists()) {
                 List<Uri> one = new ArrayList<>();
                 one.add(Uri.fromFile(f));
-                pickCategory("استيراد «" + f.getName() + "» — إلى أي قسم؟", -1, true, c -> startImport(one, c));
+                long ac = arabiCat();
+                toast("يُستورد «" + f.getName() + "» إلى قسم «" + lib.catName(ac) + "»");
+                startImport(one, ac);
                 return true;
             }
         }
@@ -6186,6 +6257,15 @@ public class MainActivity extends AppCompatActivity {
         extRow.addView(shB, weighted(46, 0, 4));
         extRow.addView(exB, weighted(46, 4, 0));
         contentContainer.addView(extRow, withBottom(matchWrap(), 10));
+        LinearLayout ocrRow = newLin();
+        ocrRow.setOrientation(LinearLayout.HORIZONTAL); ocrRow.setBaselineAligned(false);
+        TextView gsB = button("📗 الشاملة الذهبية", card, neutralBorder, text, 12, 13.5f);
+        gsB.setOnClickListener(v -> { navigate(new Screen(GS)); if (gsItems.isEmpty() && gsCat < 0 && gsQ.isEmpty()) gsPickCategory(); });
+        TextView ocB = button("📷 من صورة إلى نص", card, neutralBorder, text, 12, 13.5f);
+        ocB.setOnClickListener(v -> ocrMenu());
+        ocrRow.addView(gsB, weighted(46, 0, 4));
+        ocrRow.addView(ocB, weighted(46, 4, 0));
+        contentContainer.addView(ocrRow, withBottom(matchWrap(), 10));
         if (importing || !importReport.isEmpty()) {
             TextView st = text(importing ? (progressMsg.isEmpty() ? "جارٍ الاستيراد…" : progressMsg) : "تقرير آخر استيراد (" + importReport.size() + ")", 13, onSoft, true);
             iconStart(st, importing ? "import" : "file", onSoft, 18);
@@ -9412,12 +9492,18 @@ public class MainActivity extends AppCompatActivity {
             }
             if (!safItems.isEmpty()) contentContainer.addView(labelSmall("الكتب"));
         }
-        for (String[] it : safItems) {
+        List<BatchJob> safVis = new ArrayList<>();
+        for (String[] it : safItems) safVis.add(safJob(it[0], it[1]));
+        pickBar("صفحات (هنداوي)", safAuthorId != null ? safAuthorName : !safQ.isEmpty() ? safQ : safCat > 0 ? SAF_CATS[safCat][1] : "صفحات", safVis, null);
+        for (int si = 0; si < safItems.size(); si++) {
+            String[] it = safItems.get(si);
+            BatchJob job = safVis.get(si);
+            boolean have = lib.bookBySourceExact(job.src) > 0;
             TextView t = text(it[1], 15, text, true);
-            t.setText(withIcon("file", it[1]));
+            t.setText(withIcon("file", pickMark(job.key) + it[1] + (have ? "  ✓" : "")));
             t.setPadding(dp(14), dp(13), dp(14), dp(13));
             t.setBackground(rippleBox(card, border, 12, ink));
-            t.setOnClickListener(v -> safBook(it[0], it[1]));
+            t.setOnClickListener(v -> { if (pickMode) pickToggle(job); else safBook(it[0], it[1]); });
             contentContainer.addView(t, withBottom(matchWrap(), 6));
         }
         if (safLoading) {
@@ -9609,35 +9695,39 @@ public class MainActivity extends AppCompatActivity {
             it.title = title;
             String head = "📥  صفحات  •  " + shorten(title, 30) + "\n";
             try {
-                if (pdf) {
-                    File pdir = new File(getExternalFilesDir(null), "pdf");
-                    //noinspection ResultOfMethodCallIgnored
-                    pdir.mkdirs();
-                    File out = new File(pdir, safeName(title) + ".pdf");
-                    Mcp.download("https://downloads.hindawi.org/books/" + id + ".pdf", out, (d, t) -> progress(head + "تنزيل PDF  •  " + (d >> 20) + " م.ب"));
-                    it.fmt = "pdf"; it.bookId = -1; it.title = title + " (PDF محفوظ في الهاتف)";
-                    runOnUiThread(() -> openPdf(out));
-                } else {
-                    File out = new File(getCacheDir(), "saf" + System.nanoTime() + ".epub");
-                    Mcp.download("https://downloads.hindawi.org/books/" + id + ".epub", out, (d, t) -> progress(head + "تنزيل EPUB  •  " + (d >> 10) + " ك.ب"));
-                    List<Book> got = Importer.importFile(out, safeName(title) + ".epub", x -> progress(head + x));
-                    //noinspection ResultOfMethodCallIgnored
-                    out.delete();
-                    for (Book b : got) {
-                        b.title = niceTitle(b.title, title);
-                        b.info = (b.info == null || b.info.isEmpty() ? "" : b.info + "\n") + "المصدر: صفحات (مؤسسة هنداوي)\nhttps://www.safahat.org/books/" + id + "/";
-                        b.source = "safahat:" + id;
-                        it.fmt = "epub"; it.pages = b.pages.size(); it.toc = b.toc.size(); it.tocKind = b.tocKind;
-                        it.bookId = lib.insertBook(b, importCat, x -> progress(head + x));
-                        if (b.cover != null && it.bookId > 0) {
-                            try { File cf = coverFile(it.bookId); cf.getParentFile().mkdirs(); try (FileOutputStream fo = new FileOutputStream(cf)) { fo.write(b.cover); } noCover.remove(it.bookId); } catch (Exception ignored) { }
-                        }
-                    }
-                }
+                safWork(id, title, pdf, it, head);
             } catch (Throwable e) { it.error = e instanceof Exception ? netError((Exception) e) : String.valueOf(e.getMessage()); }
             addReport(it);
             runOnUiThread(this::importFinished);
         }).start();
+    }
+
+    private void safWork(String id, String title, boolean pdf, ImportItem it, String head) throws Exception {
+            if (pdf) {
+                File pdir = new File(getExternalFilesDir(null), "pdf");
+                //noinspection ResultOfMethodCallIgnored
+                pdir.mkdirs();
+                File out = new File(pdir, safeName(title) + ".pdf");
+                Mcp.download("https://downloads.hindawi.org/books/" + id + ".pdf", out, (d, t) -> progress(head + "تنزيل PDF  •  " + (d >> 20) + " م.ب"));
+                it.fmt = "pdf"; it.bookId = -1; it.title = title + " (PDF محفوظ في الهاتف)";
+                runOnUiThread(() -> openPdf(out));
+            } else {
+                File out = new File(getCacheDir(), "saf" + System.nanoTime() + ".epub");
+                Mcp.download("https://downloads.hindawi.org/books/" + id + ".epub", out, (d, t) -> progress(head + "تنزيل EPUB  •  " + (d >> 10) + " ك.ب"));
+                List<Book> got = Importer.importFile(out, safeName(title) + ".epub", x -> progress(head + x));
+                //noinspection ResultOfMethodCallIgnored
+                out.delete();
+                for (Book b : got) {
+                    b.title = niceTitle(b.title, title);
+                    b.info = (b.info == null || b.info.isEmpty() ? "" : b.info + "\n") + "المصدر: صفحات (مؤسسة هنداوي)\nhttps://www.safahat.org/books/" + id + "/";
+                    b.source = "safahat:" + id;
+                    it.fmt = "epub"; it.pages = b.pages.size(); it.toc = b.toc.size(); it.tocKind = b.tocKind;
+                    it.bookId = lib.insertBook(b, importCat, x -> progress(head + x));
+                    if (b.cover != null && it.bookId > 0) {
+                        try { File cf = coverFile(it.bookId); cf.getParentFile().mkdirs(); try (FileOutputStream fo = new FileOutputStream(cf)) { fo.write(b.cover); } noCover.remove(it.bookId); } catch (Exception ignored) { }
+                    }
+                }
+            }
     }
 
     // ======================================================================
@@ -9674,12 +9764,19 @@ public class MainActivity extends AppCompatActivity {
         cat.setOnClickListener(v -> gsPickCategory());
         contentContainer.addView(cat, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)), 10));
         if (gsErr != null) contentContainer.addView(text("⚠ " + gsErr, 13.5f, c("#B91C1C"), false), withBottom(matchWrap(), 8));
-        for (JSONObject b : gsItems) {
-            LinearLayout cd = cardBox();
-            cd.addView(titleText(b.optString("bookname"), 15));
-            cd.addView(text(arNum(b.optInt("counterview")) + " مشاهدة  •  " + arNum(b.optInt("counterdownload")) + " تنزيل", 12.5f, muted, false), withTop(matchWrap(), 3));
+        List<BatchJob> gsVisible = new ArrayList<>();
+        for (JSONObject b : gsItems) { long id = b.optLong("bookid"); gsVisible.add(gsJob(id, b.optString("bookname"), gsAuthors.getOrDefault(id, gsMode == 1 ? gsQ : ""))); }
+        pickBar("الشاملة الذهبية", gsMode == 1 ? gsQ : gsCat > 0 ? gsCatName : gsQ, gsVisible, (!gsQ.isEmpty() || gsCat > 0) ? this::gsLoadAll : null);
+        for (int gi = 0; gi < gsItems.size(); gi++) {
+            JSONObject b = gsItems.get(gi);
+            BatchJob job = gsVisible.get(gi);
             final long id = b.optLong("bookid");
-            cd.setOnClickListener(v -> gsBook(id));
+            boolean have = lib.bookBySourceExact("goldenshamela:" + id) > 0;
+            LinearLayout cd = cardBox();
+            cd.addView(titleText(pickMark(job.key) + b.optString("bookname"), 15));
+            String au = gsAuthors.get(id);
+            cd.addView(text((au == null ? "✍ …" : au.isEmpty() ? "" : "✍ " + au + "  •  ") + arNum(b.optInt("counterview")) + " مشاهدة  •  " + arNum(b.optInt("counterdownload")) + " تنزيل" + (have ? "  •  ✓ في مكتبتك" : ""), 12.5f, muted, false), withTop(matchWrap(), 3));
+            cd.setOnClickListener(v -> { if (pickMode) pickToggle(job); else gsBook(id); });
             contentContainer.addView(cd);
         }
         if (gsLoading) {
@@ -9732,6 +9829,7 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 gsLoading = false; gsErr = fe; gsItems.addAll(got); gsMore = fm; if (!got.isEmpty()) gsPage = pg + 1;
                 if (current.type == GS) refreshKeepingScroll();
+                gsFillAuthors(got);
             });
         }).start();
     }
@@ -9813,26 +9911,31 @@ public class MainActivity extends AppCompatActivity {
             it.title = title;
             String head = "📥  الشاملة الذهبية  •  " + shorten(title, 28) + "\n";
             try {
-                File out = new File(getCacheDir(), "gs" + System.nanoTime() + ".epub");
-                Mcp.download(b.optString("fileurl").replace("com//storage", "com/storage"), out, (d, t) -> progress(head + "تنزيل EPUB  •  " + (d >> 10) + " ك.ب"));
-                List<Book> got = Importer.importFile(out, safeName(title) + ".epub", x -> progress(head + x));
-                //noinspection ResultOfMethodCallIgnored
-                out.delete();
-                for (Book bk : got) {
-                    bk.title = title;
-                    if (!author.isEmpty() && (bk.author == null || bk.author.trim().isEmpty() || bk.author.trim().equals("مجهول") || bk.author.trim().equalsIgnoreCase("unknown"))) bk.author = author;
-                    bk.info = (bk.info == null || bk.info.isEmpty() ? "" : bk.info + "\n") + "المصدر: المكتبة الشاملة الذهبية\nhttps://goldenshamela.com/";
-                    bk.source = "goldenshamela:" + b.optLong("bookid");
-                    it.fmt = "epub"; it.pages = bk.pages.size(); it.toc = bk.toc.size(); it.tocKind = bk.tocKind;
-                    it.bookId = lib.insertBook(bk, importCat, x -> progress(head + x));
-                    if (bk.cover != null && it.bookId > 0) {
-                        try { File cf = coverFile(it.bookId); cf.getParentFile().mkdirs(); try (FileOutputStream fo = new FileOutputStream(cf)) { fo.write(bk.cover); } noCover.remove(it.bookId); } catch (Exception ignored) { }
-                    }
-                }
+                gsWork(b, title, author, it, head);
             } catch (Throwable e) { it.error = e instanceof Exception ? netError((Exception) e) : String.valueOf(e.getMessage()); }
             addReport(it);
             runOnUiThread(this::importFinished);
         }).start();
+    }
+
+    /** عمل استيراد كتاب من الذهبية (يعمل في خيط الاستيراد، ويُستعمل للكتاب الواحد وللدفعات) */
+    private void gsWork(JSONObject b, String title, String author, ImportItem it, String head) throws Exception {
+            File out = new File(getCacheDir(), "gs" + System.nanoTime() + ".epub");
+            Mcp.download(b.optString("fileurl").replace("com//storage", "com/storage"), out, (d, t) -> progress(head + "تنزيل EPUB  •  " + (d >> 10) + " ك.ب"));
+            List<Book> got = Importer.importFile(out, safeName(title) + ".epub", x -> progress(head + x));
+            //noinspection ResultOfMethodCallIgnored
+            out.delete();
+            for (Book bk : got) {
+                bk.title = title;
+                if (!author.isEmpty() && (bk.author == null || bk.author.trim().isEmpty() || bk.author.trim().equals("مجهول") || bk.author.trim().equalsIgnoreCase("unknown"))) bk.author = author;
+                bk.info = (bk.info == null || bk.info.isEmpty() ? "" : bk.info + "\n") + "المصدر: المكتبة الشاملة الذهبية\nhttps://goldenshamela.com/";
+                bk.source = "goldenshamela:" + b.optLong("bookid");
+                it.fmt = "epub"; it.pages = bk.pages.size(); it.toc = bk.toc.size(); it.tocKind = bk.tocKind;
+                it.bookId = lib.insertBook(bk, importCat, x -> progress(head + x));
+                if (bk.cover != null && it.bookId > 0) {
+                    try { File cf = coverFile(it.bookId); cf.getParentFile().mkdirs(); try (FileOutputStream fo = new FileOutputStream(cf)) { fo.write(bk.cover); } noCover.remove(it.bookId); } catch (Exception ignored) { }
+                }
+            }
     }
 
     // ======================================================================
@@ -9986,29 +10089,33 @@ public class MainActivity extends AppCompatActivity {
             it.title = title;
             String head = "📥  " + via + "  •  " + shorten(title, 28) + "\n";
             try {
-                File out = new File(getCacheDir(), "tb" + System.nanoTime() + ".json");
-                Mcp.download("https://files.turath.io/books-v3/" + id + ".json", out, (d, t) -> progress(head + "تنزيل الكتاب  •  " + (d >> 10) + " ك.ب"));
-                progress(head + "قراءة الصفحات والفهرس…");
-                Book bk = turathBook(out, id);
-                //noinspection ResultOfMethodCallIgnored
-                out.delete();
-                if (bk.title == null || bk.title.isEmpty()) bk.title = title;
-                bk.author = author;
-                bk.info = (bk.info == null ? "" : bk.info + "\n") + "المصدر: " + via + "\nhttps://shamela.ws/book/" + id + "\nhttps://app.turath.io/book/" + id;
-                bk.source = "shamela:" + id + ":";
-                long c = cat;
-                if (c < 0) {
-                    c = -1;
-                    if (catName != null && !catName.isEmpty()) { for (LibraryDb.Cat x : lib.cats()) if (x.name.equals(catName)) c = x.id; if (c < 0) c = lib.addCat(catName); }
-                    else c = lib.pendingCat();
-                }
-                importCat = c;
-                it.fmt = "shamela"; it.pages = bk.pages.size(); it.toc = bk.toc.size(); it.tocKind = bk.tocKind;
-                it.bookId = lib.insertBook(bk, c, x -> progress(head + x));
+                turathWork(id, title, author, catName, cat, via, it, head);
             } catch (Throwable e) { it.error = e instanceof Exception ? netError((Exception) e) : String.valueOf(e.getMessage()); }
             addReport(it);
             runOnUiThread(this::importFinished);
         }).start();
+    }
+
+    private void turathWork(int id, String title, String author, String catName, long cat, String via, ImportItem it, String head) throws Exception {
+            File out = new File(getCacheDir(), "tb" + System.nanoTime() + ".json");
+            Mcp.download("https://files.turath.io/books-v3/" + id + ".json", out, (d, t) -> progress(head + "تنزيل الكتاب  •  " + (d >> 10) + " ك.ب"));
+            progress(head + "قراءة الصفحات والفهرس…");
+            Book bk = turathBook(out, id);
+            //noinspection ResultOfMethodCallIgnored
+            out.delete();
+            if (bk.title == null || bk.title.isEmpty()) bk.title = title;
+            bk.author = author;
+            bk.info = (bk.info == null ? "" : bk.info + "\n") + "المصدر: " + via + "\nhttps://shamela.ws/book/" + id + "\nhttps://app.turath.io/book/" + id;
+            bk.source = "shamela:" + id + ":";
+            long c = cat;
+            if (c < 0) {
+                c = -1;
+                if (catName != null && !catName.isEmpty()) { for (LibraryDb.Cat x : lib.cats()) if (x.name.equals(catName)) c = x.id; if (c < 0) c = lib.addCat(catName); }
+                else c = lib.pendingCat();
+            }
+            importCat = c;
+            it.fmt = "shamela"; it.pages = bk.pages.size(); it.toc = bk.toc.size(); it.tocKind = bk.tocKind;
+            it.bookId = lib.insertBook(bk, c, x -> progress(head + x));
     }
 
     // ======================================================================
@@ -10129,12 +10236,20 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         contentContainer.addView(text(arNum(l.size()) + " كتابًا", 12.5f, muted, false), withBottom(matchWrap(), 6));
+        {
+            List<BatchJob> vis = new ArrayList<>();
+            for (int i = 0; i < Math.min(trdShown, l.size()); i++) vis.add(trJob(l.get(i)));
+            final List<TBook> fl = l;
+            String sug = trdAuthor > 0 ? tAuthorName(trdAuthor) : trdCat > 0 ? tCats.getOrDefault(trdCat, "") : trdQ;
+            pickBar("المكتبة الشاملة", sug, vis, () -> { List<BatchJob> all = new ArrayList<>(); for (TBook x : fl) all.add(trJob(x)); batchDialog("المكتبة الشاملة", sug, all); });
+        }
         for (int i = 0; i < Math.min(trdShown, l.size()); i++) {
             TBook b = l.get(i);
+            BatchJob job = trJob(b);
             LinearLayout cd = cardBox();
-            cd.addView(titleText(b.name, 15));
-            cd.addView(text(tAuthorLine(b.author) + "  •  " + tCats.getOrDefault(b.cat, "") + "  •  " + arNum(b.pages) + " صفحة" + (b.pdf ? "  •  له مصوّر" : ""), 12.5f, muted, false), withTop(matchWrap(), 3));
-            cd.setOnClickListener(v -> trdBookDialog(b));
+            cd.addView(titleText(pickMark(job.key) + b.name, 15));
+            cd.addView(text(tAuthorLine(b.author) + "  •  " + tCats.getOrDefault(b.cat, "") + "  •  " + arNum(b.pages) + " صفحة" + (b.pdf ? "  •  له مصوّر" : "") + (lib.bookBySourceExact(job.src) > 0 ? "  •  ✓ في مكتبتك" : ""), 12.5f, muted, false), withTop(matchWrap(), 3));
+            cd.setOnClickListener(v -> { if (pickMode) pickToggle(job); else trdBookDialog(b); });
             contentContainer.addView(cd);
         }
         if (l.size() > trdShown) {
@@ -10327,10 +10442,21 @@ public class MainActivity extends AppCompatActivity {
         }
         if (!xsTotal.isEmpty()) contentContainer.addView(text(xsTotal, 12.5f, muted, false), withBottom(matchWrap(), 6));
         if (xsErr != null) contentContainer.addView(text("⚠ " + xsErr, 13.5f, c("#B91C1C"), false), withBottom(matchWrap(), 8));
+        List<BatchJob> xsVisible = new ArrayList<>();
+        Map<String[], BatchJob> xsJobs = new HashMap<>();
+        if (!content) for (String[] it : xsItems) { BatchJob j = xsJob(it); if (j != null) { xsVisible.add(j); xsJobs.put(it, j); } }
+        if (!xsVisible.isEmpty() || pickMode) pickBar(xsName(), !xsAuthorName.isEmpty() ? xsAuthorName : !xsCatName.isEmpty() ? xsCatName : xsQ, xsVisible, xsVisible.isEmpty() ? null : this::xsLoadAll);
+        boolean gsAuth = false;
         for (String[] it : xsItems) {
+            BatchJob job = xsJobs.get(it);
             LinearLayout cd = cardBox();
-            cd.addView(titleText(it[1], 15));
-            if (!it[2].isEmpty()) cd.addView(text(it[2], 12.5f, muted, false), withTop(matchWrap(), 2));
+            cd.addView(titleText((job != null ? pickMark(job.key) : "") + it[1], 15));
+            String sub = it[2];
+            if ("gsbook".equals(it[0])) {
+                try { long gid = Long.parseLong(it[4]); String au = gsAuthors.get(gid); if (au == null) gsAuth = true; else if (!au.isEmpty() && !sub.contains(au)) sub = "✍ " + au + sub; } catch (Exception ignored) { }
+            }
+            if (job != null && job.src != null && lib.bookBySourceExact(job.src) > 0) sub = sub + "  •  ✓ في مكتبتك";
+            if (!sub.isEmpty()) cd.addView(text(sub, 12.5f, muted, false), withTop(matchWrap(), 2));
             if (!it[3].isEmpty()) {
                 TextView sn = text("", 14.5f, text, false);
                 sn.setText(markSnippet(it[3]));
@@ -10338,8 +10464,13 @@ public class MainActivity extends AppCompatActivity {
                 if (readingFace != null) sn.setTypeface(readingFace);
                 cd.addView(sn, withTop(matchWrap(), 6));
             }
-            cd.setOnClickListener(v -> xsOpen(it));
+            cd.setOnClickListener(v -> { if (pickMode && job != null) pickToggle(job); else xsOpen(it); });
             contentContainer.addView(cd);
+        }
+        if (gsAuth) {
+            List<JSONObject> need = new ArrayList<>();
+            for (String[] it : xsItems) if ("gsbook".equals(it[0])) try { need.add(new JSONObject().put("bookid", Long.parseLong(it[4]))); } catch (Exception ignored) { }
+            gsFillAuthors(need);
         }
         if (xsLoading) {
             TextView l = text("⏳ جارٍ البحث في " + xsName() + "…", 14, muted, false);
@@ -10926,65 +11057,71 @@ public class MainActivity extends AppCompatActivity {
             it.file = "جامع الكتب الإسلامية: " + title;
             it.title = title;
             String head = "📥  جامع الكتب  •  " + shorten(title, 28) + "\n";
-            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(6);
             try {
-                List<Integer> ids = ketabIds(String.valueOf(id));
-                if (ids.isEmpty()) throw new Exception("لا صفحات نصية لهذا الكتاب");
-                final String[][] pg = new String[ids.size()][];
-                final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
-                List<java.util.concurrent.Future<?>> fs = new ArrayList<>();
-                for (int i = 0; i < ids.size(); i++) {
-                    final int k = i;
-                    fs.add(ex.submit(() -> {
-                        Exception last = null;
-                        for (int t = 0; t < 3 && !importCancel; t++) {
-                            try {
-                                JSONObject j = new JSONObject(Mcp.page(KT + "/books/" + id + "/pages/" + ids.get(k), null));
-                                String[] bf = ketabText(j.optString("content"));
-                                JSONObject pt = j.optJSONObject("part");
-                                pg[k] = new String[]{pt == null ? "" : pt.optString("name"), String.valueOf(j.optInt("page")), bf[0], bf[1]};
-                                int n = done.incrementAndGet();
-                                if (n % 10 == 0) progress(head + "الصفحات  •  " + arNum(n) + " من " + arNum(ids.size()));
-                                return null;
-                            } catch (Exception e) { last = e; try { Thread.sleep(800); } catch (InterruptedException ignored) { } }
-                        }
-                        if (last != null) throw last;
-                        return null;
-                    }));
-                }
-                for (java.util.concurrent.Future<?> f : fs) f.get();
-                if (importCancel) throw new Exception("أُلغي الاستيراد");
-                Book bk = new Book();
-                bk.format = "ketab";
-                bk.title = title; bk.author = author;
-                bk.info = (desc == null ? "" : desc + "\n") + "المصدر: جامع الكتب الإسلامية\nhttps://ketabonline.com/ar/books/" + id;
-                bk.source = "ketab:" + id + ":";
-                Set<String> parts = new HashSet<>();
-                for (String[] p : pg) parts.add(p[0]);
-                boolean one = parts.size() <= 1;
-                Map<Integer, Integer> order = new HashMap<>();
-                for (int i = 0; i < pg.length; i++) { bk.addPage(one ? "" : pg[i][0], pg[i][1], pg[i][2], pg[i][3]); order.put(ids.get(i), i); }
-                progress(head + "الفهرس…");
-                try {
-                    List<Object[]> heads = new ArrayList<>();
-                    flatIndex(new JSONObject(Mcp.page(KT + "/books/" + id + "/index", null)).optJSONArray("data"), heads);
-                    for (Object[] h : heads) {
-                        Integer o = order.get((Integer) h[2]);
-                        String t = strip((String) h[0]);
-                        if (o != null && !t.isEmpty()) bk.toc.add(new Book.Toc(o, (Integer) h[1], t));
-                    }
-                } catch (Exception e) { android.util.Log.w("Maktabati", "ketab index " + e); }
-                bk.tocKind = bk.toc.isEmpty() ? "auto" : "original";
-                if (bk.toc.isEmpty()) Importer.finish(bk);
-                it.fmt = "ketab"; it.pages = bk.pages.size(); it.toc = bk.toc.size(); it.tocKind = bk.tocKind;
-                it.bookId = lib.insertBook(bk, cat, x -> progress(head + x));
+                ketabWork(id, title, author, desc, cat, it, head);
             } catch (Throwable e) {
                 Throwable c = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
                 it.error = c instanceof Exception ? netError((Exception) c) : String.valueOf(c.getMessage());
-            } finally { ex.shutdownNow(); }
+            }
             addReport(it);
             runOnUiThread(this::importFinished);
         }).start();
+    }
+
+    private void ketabWork(long id, String title, String author, String desc, long cat, ImportItem it, String head) throws Exception {
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(6);
+        try {
+            List<Integer> ids = ketabIds(String.valueOf(id));
+            if (ids.isEmpty()) throw new Exception("لا صفحات نصية لهذا الكتاب");
+            final String[][] pg = new String[ids.size()][];
+            final java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            List<java.util.concurrent.Future<?>> fs = new ArrayList<>();
+            for (int i = 0; i < ids.size(); i++) {
+                final int k = i;
+                fs.add(ex.submit(() -> {
+                    Exception last = null;
+                    for (int t = 0; t < 3 && !importCancel; t++) {
+                        try {
+                            JSONObject j = new JSONObject(Mcp.page(KT + "/books/" + id + "/pages/" + ids.get(k), null));
+                            String[] bf = ketabText(j.optString("content"));
+                            JSONObject pt = j.optJSONObject("part");
+                            pg[k] = new String[]{pt == null ? "" : pt.optString("name"), String.valueOf(j.optInt("page")), bf[0], bf[1]};
+                            int n = done.incrementAndGet();
+                            if (n % 10 == 0) progress(head + "الصفحات  •  " + arNum(n) + " من " + arNum(ids.size()));
+                            return null;
+                        } catch (Exception e) { last = e; try { Thread.sleep(800); } catch (InterruptedException ignored) { } }
+                    }
+                    if (last != null) throw last;
+                    return null;
+                }));
+            }
+            for (java.util.concurrent.Future<?> f : fs) f.get();
+            if (importCancel) throw new Exception("أُلغي الاستيراد");
+            Book bk = new Book();
+            bk.format = "ketab";
+            bk.title = title; bk.author = author;
+            bk.info = (desc == null ? "" : desc + "\n") + "المصدر: جامع الكتب الإسلامية\nhttps://ketabonline.com/ar/books/" + id;
+            bk.source = "ketab:" + id + ":";
+            Set<String> parts = new HashSet<>();
+            for (String[] p : pg) parts.add(p[0]);
+            boolean one = parts.size() <= 1;
+            Map<Integer, Integer> order = new HashMap<>();
+            for (int i = 0; i < pg.length; i++) { bk.addPage(one ? "" : pg[i][0], pg[i][1], pg[i][2], pg[i][3]); order.put(ids.get(i), i); }
+            progress(head + "الفهرس…");
+            try {
+                List<Object[]> heads = new ArrayList<>();
+                flatIndex(new JSONObject(Mcp.page(KT + "/books/" + id + "/index", null)).optJSONArray("data"), heads);
+                for (Object[] h : heads) {
+                    Integer o = order.get((Integer) h[2]);
+                    String t = strip((String) h[0]);
+                    if (o != null && !t.isEmpty()) bk.toc.add(new Book.Toc(o, (Integer) h[1], t));
+                }
+            } catch (Exception e) { android.util.Log.w("Maktabati", "ketab index " + e); }
+            bk.tocKind = bk.toc.isEmpty() ? "auto" : "original";
+            if (bk.toc.isEmpty()) Importer.finish(bk);
+            it.fmt = "ketab"; it.pages = bk.pages.size(); it.toc = bk.toc.size(); it.tocKind = bk.tocKind;
+            it.bookId = lib.insertBook(bk, cat, x -> progress(head + x));
+        } finally { ex.shutdownNow(); }
     }
 
     private static String htmlToText(String h) {
@@ -12634,4 +12771,999 @@ public class MainActivity extends AppCompatActivity {
         return Math.round(val * getResources().getDisplayMetrics().density * ui);
     }
 
+
+    // ======================================================================
+    // الإصدار 2026.12.18: التصدير (الشاملة 3.65 وWord وEPUB ونص) كتابًا كتابًا أو مدموجة،
+    // والاستيراد الجماعي إلى قسم بنقرة، والبحث المتقدم داخل القسم، والتعرّف الضوئي على الصور
+    // ======================================================================
+
+    // ---------------------------------------------------------------- مجلد الحفظ (يُختار مرة ويُتذكَّر)
+    private Runnable pendingTreeAction;
+    private final ActivityResultLauncher<Uri> treeLauncher = registerForActivityResult(
+            new ActivityResultContracts.OpenDocumentTree(), uri -> {
+                Runnable r = pendingTreeAction;
+                pendingTreeAction = null;
+                if (uri == null) return;
+                try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { }
+                prefs.edit().putString("export_tree", uri.toString()).apply();
+                if (r != null) r.run();
+            });
+
+    private Uri exportTree() { String s = prefs.getString("export_tree", ""); return s.isEmpty() ? null : Uri.parse(s); }
+
+    private static String treeLabel(Uri t) {
+        if (t == null) return "لم يُختر بعد";
+        try {
+            String id = android.provider.DocumentsContract.getTreeDocumentId(t);
+            int k = id.indexOf(':');
+            String path = k >= 0 ? id.substring(k + 1) : id;
+            return path.isEmpty() ? "الذاكرة الرئيسية" : path;
+        } catch (Exception e) { return String.valueOf(t.getLastPathSegment()); }
+    }
+
+    private void chooseTree(Runnable then) {
+        pendingTreeAction = then;
+        try { treeLauncher.launch(null); } catch (Exception e) { pendingTreeAction = null; toast("تعذّر فتح اختيار المجلد: " + e.getMessage()); }
+    }
+
+    private static String mimeOf(String name) {
+        String l = name.toLowerCase(Locale.ROOT);
+        if (l.endsWith(".epub")) return "application/epub+zip";
+        if (l.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if (l.endsWith(".txt")) return "text/plain";
+        return "application/octet-stream";
+    }
+
+    private void copyToTree(Uri tree, File f) throws Exception {
+        Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+        Uri doc = android.provider.DocumentsContract.createDocument(getContentResolver(), parent, mimeOf(f.getName()), f.getName());
+        if (doc == null) throw new IOException("تعذّر إنشاء الملف في المجلد");
+        try (OutputStream os = getContentResolver().openOutputStream(doc); InputStream in = new FileInputStream(f)) {
+            if (os == null) throw new IOException("تعذّر الكتابة في المجلد");
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+        }
+    }
+
+    // ---------------------------------------------------------------- نافذة التصدير
+    /** single > 0: كتاب واحد (ومعه النطاق)؛ وإلا فكتب القسم cat (أو كل الكتب إن كان سالبًا) تُحدَّد منها */
+    private void exportBooks(long single, long cat) {
+        final List<LibraryDb.BookRow> pool = new ArrayList<>();
+        if (single > 0) { LibraryDb.BookRow b = lib.book(single); if (b == null) return; pool.add(b); }
+        else pool.addAll(lib.books(cat, 0));
+        if (pool.isEmpty()) { toast("لا كتب هنا للتصدير"); return; }
+        final Set<Long> chosen = new java.util.LinkedHashSet<>();
+        if (single > 0 || cat >= 0) for (LibraryDb.BookRow b : pool) chosen.add(b.id);
+        LinearLayout v = dialogBox(single > 0 ? "تصدير «" + shorten(pool.get(0).title, 40) + "»" : "تصدير الكتب" + (cat >= 0 ? " — " + lib.catName(cat) : ""));
+        final int[] fmt = {Math.max(0, Math.min(3, prefs.getInt("xp_fmt", 0)))};
+        final boolean[] foot = {prefs.getBoolean("xp_foot", true)}, toc = {prefs.getBoolean("xp_toc", true)}, combine = {prefs.getBoolean("xp_combine", false)},
+                nums = {prefs.getBoolean("xp_nums", true)}, breaks = {prefs.getBoolean("xp_breaks", false)};
+        v.addView(labelSmall("الصيغة"));
+        LinearLayout optBox = newLin();
+        optBox.setOrientation(LinearLayout.VERTICAL);
+        final Runnable[] fillOpts = new Runnable[1];
+        v.addView(segmented(new String[]{"الشاملة 3.65", "Word", "EPUB", "نص"}, fmt[0], i -> { fmt[0] = i; fillOpts[0].run(); }), withBottom(matchWrap(), 8));
+
+        // النطاق للكتاب الواحد
+        final int[] range = {0};
+        final EditText[] fromTo = new EditText[2];
+        final int[] chap = {0, 0};
+        final String[] chapName = {null};
+        if (single > 0) {
+            LibraryDb.BookRow b = pool.get(0);
+            List<Book.Toc> tl = tocOf(b.id);
+            int ti = tocIndexAt(tl, Math.max(0, b.lastPg));
+            int[] cr = chapterRange(tl, ti, b.pages);
+            chap[0] = cr[0]; chap[1] = cr[1];
+            chapName[0] = ti >= 0 ? tl.get(ti).title : null;
+            v.addView(labelSmall("ما الذي يُصدَّر؟"));
+            LinearLayout ft = newLin();
+            ft.setOrientation(LinearLayout.HORIZONTAL); ft.setBaselineAligned(false);
+            fromTo[0] = dialogInput("من صفحة", String.valueOf(Math.max(1, b.lastPg + 1)));
+            fromTo[1] = dialogInput("إلى صفحة", String.valueOf(Math.min(b.pages, Math.max(1, b.lastPg + 1) + 49)));
+            fromTo[0].setInputType(InputType.TYPE_CLASS_NUMBER);
+            fromTo[1].setInputType(InputType.TYPE_CLASS_NUMBER);
+            ft.addView(fromTo[0], weighted(46, 0, 4));
+            ft.addView(fromTo[1], weighted(46, 4, 0));
+            ft.setVisibility(View.GONE);
+            TextView ci = text(chapName[0] != null ? "الباب: " + chapName[0] + "  (ص " + (chap[0] + 1) + "–" + (chap[1] + 1) + ")" : "لا باب حالي", 12, muted, false);
+            ci.setVisibility(View.GONE);
+            v.addView(segmented(new String[]{"الكتاب كله", "الباب الحالي", "صفحات"}, 0, i -> { range[0] = i; ft.setVisibility(i == 2 ? View.VISIBLE : View.GONE); ci.setVisibility(i == 1 ? View.VISIBLE : View.GONE); }), withBottom(matchWrap(), 6));
+            v.addView(ci, withBottom(matchWrap(), 4));
+            v.addView(ft, withBottom(matchWrap(), 6));
+        }
+
+        // قائمة الكتب للتحديد
+        TextView countTv = text("", 13, ink, true);
+        Runnable updCount = () -> countTv.setText("المحدد: " + arNum(chosen.size()) + " من " + arNum(pool.size()) + " كتابًا");
+        if (single <= 0) {
+            v.addView(countTv, withBottom(matchWrap(), 4));
+            EditText flt = dialogInput("تصفية بالعنوان أو المؤلف", "");
+            flt.setSingleLine(true);
+            v.addView(flt, withBottom(matchWrap(), 4));
+            LinearLayout list = newLin();
+            list.setOrientation(LinearLayout.VERTICAL);
+            final Runnable[] fill = new Runnable[1];
+            fill[0] = () -> {
+                list.removeAllViews();
+                String q = Arabic.indexForm(flt.getText().toString());
+                int shown = 0;
+                for (LibraryDb.BookRow b : pool) {
+                    if (!q.isEmpty() && !Arabic.indexForm(b.title + " " + (b.author == null ? "" : b.author)).contains(q)) continue;
+                    if (++shown > 500) break;
+                    final String label = b.title + (b.author == null || b.author.isEmpty() ? "" : "  — " + b.author);
+                    TextView r = text((chosen.contains(b.id) ? "☑  " : "☐  ") + label, 14, text, false);
+                    r.setPadding(dp(6), dp(9), dp(6), dp(9));
+                    r.setOnClickListener(x -> { if (!chosen.remove(b.id)) chosen.add(b.id); r.setText((chosen.contains(b.id) ? "☑  " : "☐  ") + label); updCount.run(); });
+                    list.addView(r, matchWrap());
+                }
+            };
+            flt.addTextChangedListener(watcher(s -> fill[0].run()));
+            LinearLayout tools = newLin();
+            tools.setOrientation(LinearLayout.HORIZONTAL); tools.setBaselineAligned(false);
+            TextView all = button("تحديد الكل", card, neutralBorder, text, 10, 13);
+            all.setOnClickListener(x -> { for (LibraryDb.BookRow b : pool) chosen.add(b.id); fill[0].run(); updCount.run(); });
+            TextView none = button("إلغاء الكل", card, neutralBorder, text, 10, 13);
+            none.setOnClickListener(x -> { chosen.clear(); fill[0].run(); updCount.run(); });
+            tools.addView(all, weighted(38, 0, 3));
+            tools.addView(none, weighted(38, 3, 0));
+            v.addView(tools, withBottom(matchWrap(), 4));
+            androidx.core.widget.NestedScrollView ls = new androidx.core.widget.NestedScrollView(this);
+            ls.addView(list);
+            ls.setBackground(roundBox(card, neutralBorder, 10));
+            v.addView(ls, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Math.min(260, 46 * pool.size() + 10))), 8));
+            fill[0].run();
+            updCount.run();
+        }
+
+        // خيارات الصيغة
+        String sameAuthor = null;
+        for (LibraryDb.BookRow b : pool) { String a = b.author == null ? "" : b.author.trim(); if (sameAuthor == null) sameAuthor = a; else if (!sameAuthor.equals(a)) { sameAuthor = ""; break; } }
+        final EditText cTitle = dialogInput("عنوان الملف المدموج", cat >= 0 ? lib.catName(cat) : "مجموعة كتب");
+        final EditText cAuthor = dialogInput("المؤلف (اختياري)", sameAuthor == null ? "" : sameAuthor);
+        fillOpts[0] = () -> {
+            optBox.removeAllViews();
+            int f = fmt[0];
+            if (f == 0) {
+                TextView h = text("ملف ‎.bok‎ يُضاف إلى الشاملة 3.65 بفهرسه وأجزائه وأرقام صفحات المطبوع. يُبنى على قالب الشاملة الأصلي ويُتحقق منه بعد الكتابة.", 12, muted, false);
+                h.setLineSpacing(dp(2), 1f);
+                optBox.addView(h, withBottom(matchWrap(), 6));
+                if (single <= 0) {
+                    LinearLayout cb = newLin();
+                    cb.setOrientation(LinearLayout.VERTICAL);
+                    cb.addView(cTitle, withBottom(matchWrap(), 6));
+                    cb.addView(cAuthor, withBottom(matchWrap(), 6));
+                    cb.setVisibility(combine[0] ? View.VISIBLE : View.GONE);
+                    addSwitchRow(optBox, "دمج الكتب المحددة في ملف واحد (كل كتاب جزء، وعنوانه في الفهرس)", combine[0], x -> { combine[0] = x; cb.setVisibility(x ? View.VISIBLE : View.GONE); });
+                    optBox.addView(cb);
+                }
+                addSwitchRow(optBox, "مع الحواشي (بعد خط الفصل كما في الشاملة)", foot[0], x -> foot[0] = x);
+                addSwitchRow(optBox, "مع الفهرس", toc[0], x -> toc[0] = x);
+            } else if (f == 1) {
+                addSwitchRow(optBox, "مع الحواشي (بخط أصغر بعد فاصل)", foot[0], x -> foot[0] = x);
+                addSwitchRow(optBox, "العناوين بأنماط Word وفهرس تلقائي", toc[0], x -> toc[0] = x);
+                addSwitchRow(optBox, "أرقام صفحات المطبوع وأجزائه", nums[0], x -> nums[0] = x);
+                addSwitchRow(optBox, "كل صفحة من المطبوع في صفحة مستقلة", breaks[0], x -> breaks[0] = x);
+            } else if (f == 2) {
+                addSwitchRow(optBox, "مع الحواشي", foot[0], x -> foot[0] = x);
+                addSwitchRow(optBox, "مع الفهرس", toc[0], x -> toc[0] = x);
+                addSwitchRow(optBox, "أرقام صفحات المطبوع", nums[0], x -> nums[0] = x);
+            } else {
+                addSwitchRow(optBox, "مع الحواشي", foot[0], x -> foot[0] = x);
+                addSwitchRow(optBox, "أرقام صفحات المطبوع", nums[0], x -> nums[0] = x);
+            }
+        };
+        fillOpts[0].run();
+        v.addView(optBox, withBottom(matchWrap(), 8));
+        TextView dest = text("يُحفظ في: " + treeLabel(exportTree()) + "   (تغيير)", 13, accent, true);
+        dest.setPadding(dp(4), dp(6), dp(4), dp(10));
+        dest.setOnClickListener(x -> chooseTree(() -> dest.setText("يُحفظ في: " + treeLabel(exportTree()) + "   (تغيير)")));
+        v.addView(dest);
+        androidx.core.widget.NestedScrollView sv = new androidx.core.widget.NestedScrollView(this);
+        sv.addView(v);
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(sv).create();
+        TextView save = button("💾 تصدير وحفظ في المجلد", solid, solid, onSolid, 10, 15);
+        TextView shr = button("↗ تصدير ومشاركة", card, neutralBorder, text, 10, 14);
+        View.OnClickListener go = x -> {
+            if (chosen.isEmpty()) { toast("حدّد كتابًا واحدًا على الأقل"); return; }
+            int a = 0, z = -1;
+            String sub = null;
+            if (single > 0) {
+                LibraryDb.BookRow b = pool.get(0);
+                if (range[0] == 1) { a = chap[0]; z = chap[1]; sub = chapName[0]; }
+                else if (range[0] == 2) {
+                    try { a = Integer.parseInt(fromTo[0].getText().toString().trim()) - 1; z = Integer.parseInt(fromTo[1].getText().toString().trim()) - 1; }
+                    catch (Exception e) { toast("اكتب رقمي الصفحتين"); return; }
+                    a = Math.max(0, Math.min(b.pages - 1, a));
+                    z = Math.max(a, Math.min(b.pages - 1, z));
+                    sub = "ص " + (a + 1) + "–" + (z + 1);
+                }
+            }
+            prefs.edit().putInt("xp_fmt", fmt[0]).putBoolean("xp_foot", foot[0]).putBoolean("xp_toc", toc[0]).putBoolean("xp_combine", combine[0])
+                    .putBoolean("xp_nums", nums[0]).putBoolean("xp_breaks", breaks[0]).apply();
+            dlg.dismiss();
+            List<Long> ids = new ArrayList<>();
+            for (LibraryDb.BookRow b : pool) if (chosen.contains(b.id)) ids.add(b.id);
+            exportRun(ids, fmt[0], foot[0], toc[0], fmt[0] == 0 && combine[0] && ids.size() > 1, nums[0], breaks[0],
+                    cTitle.getText().toString().trim(), cAuthor.getText().toString().trim(), a, z, sub, x == shr);
+        };
+        save.setOnClickListener(go);
+        shr.setOnClickListener(go);
+        v.addView(save, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)), 6));
+        v.addView(shr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        showDialog(dlg);
+    }
+
+    private static void deleteTree(File f) {
+        File[] k = f.listFiles();
+        if (k != null) for (File x : k) deleteTree(x);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    private void exportRun(List<Long> ids, int fmt, boolean foot, boolean toc, boolean combine, boolean nums, boolean breaks,
+                           String cTitle, String cAuthor, int a, int z, String sub, boolean share) {
+        setBusy("⏳  التصدير…");
+        new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            File root = new File(getCacheDir(), "exports");
+            File[] old = root.listFiles();
+            if (old != null) for (File o : old) if (o.isDirectory() && o.getName().startsWith("x")) deleteTree(o);
+            File dir = new File(root, "x" + System.currentTimeMillis());
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            List<File> out = new ArrayList<>();
+            String err = null;
+            try {
+                if (fmt == 0) out.addAll(exportBok(dir, ids, foot, toc, combine, cTitle, cAuthor, a, z));
+                else for (int k = 0; k < ids.size(); k++) out.add(exportOne(dir, ids.get(k), fmt, foot, toc, nums, breaks, ids.size() == 1 ? a : 0, ids.size() == 1 ? z : -1, ids.size() == 1 ? sub : null, k + 1, ids.size()));
+            } catch (Throwable e) { err = e.getMessage() == null ? e.toString() : e.getMessage(); android.util.Log.w("Maktabati", "export", e); }
+            final String fe = err;
+            runOnUiThread(() -> {
+                setBusy(null);
+                if (fe != null) { toast("تعذّر التصدير: " + fe); return; }
+                if (out.isEmpty()) { toast("لم يُصدَّر شيء"); return; }
+                if (share) shareFiles(out); else saveFilesToTree(out, fmt);
+            });
+        }).start();
+    }
+
+    private static String bokNass(Book.Page p, boolean foot) {
+        String body = p.body == null ? "" : p.body.trim(), f = p.foot == null ? "" : p.foot.trim();
+        String s = !foot ? com.maktabati.core.FootDetect.removeRefs(body) : f.isEmpty() ? body : body + "\n__________\n" + f;
+        s = s.replace("\r", "").replace("\n", "\r\n");
+        return s.isEmpty() ? " " : s;
+    }
+
+    private static int bokPageNum(String printed, int i) {
+        if (printed != null) {
+            String s = printed.replaceAll("[^0-9٠-٩]", "");
+            if (!s.isEmpty() && s.length() < 7) {
+                StringBuilder b = new StringBuilder();
+                for (char c : s.toCharArray()) b.append(c >= '٠' && c <= '٩' ? (char) ('0' + c - '٠') : c);
+                return Integer.parseInt(b.toString());
+            }
+        }
+        return i + 1;
+    }
+
+    private synchronized int nextBkId() {
+        int n = prefs.getInt("bok_next", 0);
+        if (n < 90000 || n > 99990) n = 90001 + (int) (Math.random() * 5000);
+        prefs.edit().putInt("bok_next", n + 1).apply();
+        return n;
+    }
+
+    private static byte[] bokTpl;
+
+    private byte[] bokTemplate() throws Exception {
+        synchronized (MainActivity.class) {
+            if (bokTpl == null) try (InputStream in = getAssets().open("bok/template.bok.gz")) { bokTpl = com.maktabati.core.BokWriter.template(in); }
+            return bokTpl;
+        }
+    }
+
+    private static String fileName(String title, String ext) {
+        String s = safeName(title == null ? "" : title).replaceAll("[^\\p{L}\\p{N} ._-]+", " ").replaceAll("\\s+", " ").trim();
+        if (s.isEmpty()) s = "كتاب";
+        return s + ext;
+    }
+
+    private static File uniqueIn(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 2; ; i++) { File g = new File(dir, base + " " + i + ext); if (!g.exists()) return g; }
+    }
+
+    /** الشاملة 3.65: كل كتاب ملف، أو كلها ملف واحد (كل كتاب جزء ومدخل في الفهرس) */
+    private List<File> exportBok(File dir, List<Long> ids, boolean foot, boolean withToc, boolean combine, String cTitle, String cAuthor, int a0, int z0) throws Exception {
+        List<File> files = new ArrayList<>();
+        byte[] tpl = bokTemplate();
+        if (combine) {
+            com.maktabati.core.BokWriter.Data d = new com.maktabati.core.BokWriter.Data();
+            d.title = cTitle.isEmpty() ? "مجموعة كتب" : cTitle;
+            d.author = cAuthor;
+            StringBuilder bet = new StringBuilder("الكتاب: ").append(d.title).append("\r\n");
+            if (!d.author.isEmpty()) bet.append("المؤلف: ").append(d.author).append("\r\n");
+            bet.append("يضم ").append(ids.size()).append(" كتابًا، كل كتاب في جزء:\r\n");
+            for (int k = 0; k < ids.size(); k++) {
+                LibraryDb.BookRow r = lib.book(ids.get(k));
+                if (r == null) continue;
+                bet.append(k + 1).append(" - ").append(r.title).append(r.author == null || r.author.isEmpty() ? "" : " (" + r.author + ")").append("\r\n");
+                int start = d.pages.size();
+                d.toc.add(new com.maktabati.core.BokWriter.Toc(start + 1, r.title, 1));
+                for (int i = 0; i < r.pages; i++) {
+                    if (i % 100 == 0) busyText("⏳  الشاملة 3.65: الكتاب " + arNum(k + 1) + " من " + arNum(ids.size()) + "\n" + shorten(r.title, 40) + "\nالصفحة " + arNum(i + 1) + " من " + arNum(r.pages));
+                    Book.Page p = lib.page(r.id, i);
+                    if (p == null) continue;
+                    d.pages.add(new com.maktabati.core.BokWriter.Page(bokNass(p, foot), String.valueOf(k + 1), bokPageNum(p.page, i)));
+                }
+                if (withToc) for (Book.Toc t : tocOf(r.id)) {
+                    if (t.level <= 1 && t.page == 0 && Arabic.indexForm(t.title).equals(Arabic.indexForm(r.title))) continue;
+                    d.toc.add(new com.maktabati.core.BokWriter.Toc(start + 1 + Math.max(0, Math.min(t.page, r.pages - 1)), t.title, Math.min(9, Math.max(1, t.level) + 1)));
+                }
+            }
+            bet.append("صُدّر من «مكتبتي الشاملة».");
+            d.betaka = bet.toString();
+            busyText("⏳  كتابة ملف الشاملة…");
+            File f = uniqueIn(dir, fileName(d.title, ".bok"));
+            try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(f))) { os.write(com.maktabati.core.BokWriter.build(tpl, d, nextBkId())); }
+            files.add(f);
+            return files;
+        }
+        for (int k = 0; k < ids.size(); k++) {
+            LibraryDb.BookRow r = lib.book(ids.get(k));
+            if (r == null) continue;
+            int a = ids.size() == 1 ? Math.max(0, a0) : 0, z = ids.size() == 1 && z0 >= 0 ? Math.min(z0, r.pages - 1) : r.pages - 1;
+            com.maktabati.core.BokWriter.Data d = new com.maktabati.core.BokWriter.Data();
+            d.title = r.title;
+            d.author = r.author == null ? "" : r.author;
+            d.betaka = ("الكتاب: " + r.title + "\nالمؤلف: " + d.author + (r.info == null || r.info.isEmpty() ? "" : "\n" + r.info)).replace("\r", "").replace("\n", "\r\n");
+            for (int i = a; i <= z; i++) {
+                if (i % 100 == 0) busyText("⏳  الشاملة 3.65" + (ids.size() > 1 ? ": الكتاب " + arNum(k + 1) + " من " + arNum(ids.size()) : "") + "\n" + shorten(r.title, 40) + "\nالصفحة " + arNum(i + 1) + " من " + arNum(z + 1));
+                Book.Page p = lib.page(r.id, i);
+                if (p == null) continue;
+                d.pages.add(new com.maktabati.core.BokWriter.Page(bokNass(p, foot), p.part == null || p.part.isEmpty() ? "1" : p.part, bokPageNum(p.page, i)));
+            }
+            if (withToc) for (Book.Toc t : tocOf(r.id)) if (t.page >= a && t.page <= z) d.toc.add(new com.maktabati.core.BokWriter.Toc(t.page - a + 1, t.title, Math.max(1, t.level)));
+            if (d.pages.isEmpty()) continue;
+            File f = uniqueIn(dir, fileName(r.title, ".bok"));
+            try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(f))) { os.write(com.maktabati.core.BokWriter.build(tpl, d, nextBkId())); }
+            files.add(f);
+        }
+        return files;
+    }
+
+    /** Word أو EPUB أو نص لكتاب واحد (كما هو في المكتبة، بلا تهيئة الاستماع) */
+    private File exportOne(File dir, long id, int fmt, boolean foot, boolean toc, boolean nums, boolean breaks, int a, int z, String sub, int k, int n) throws Exception {
+        LibraryDb.BookRow b = lib.book(id);
+        if (b == null) throw new IOException("الكتاب غير موجود");
+        String title = sub == null ? b.title : b.title + " — " + sub;
+        String ext = fmt == 1 ? ".docx" : fmt == 2 ? ".epub" : ".txt";
+        File f = uniqueIn(dir, fileName(title, ext));
+        final int total = b.pages;
+        EpubWriter.PageSource src = new EpubWriter.PageSource() {
+            @Override public int count() { return total; }
+            @Override public Book.Page page(int i) {
+                if (i % 100 == 0) busyText("⏳  التصدير" + (n > 1 ? ": الكتاب " + arNum(k) + " من " + arNum(n) : "") + "\n" + shorten(b.title, 40) + "\nالصفحة " + arNum(i + 1) + " من " + arNum(total));
+                Book.Page p = lib.page(id, i);
+                return p == null ? new Book.Page() : p;
+            }
+        };
+        List<Book.Toc> tl = toc ? tocOf(id) : new ArrayList<>();
+        try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(f))) {
+            if (fmt == 1) {
+                com.maktabati.core.DocxWriter.Options o = new com.maktabati.core.DocxWriter.Options();
+                o.from = a; o.to = z; o.footnotes = foot; o.toc = toc; o.pageNumbers = nums; o.pageBreaks = breaks; o.title = title;
+                com.maktabati.core.DocxWriter.write(b.title, b.author, b.info, tl, src, o, os);
+            } else {
+                EpubWriter.Options o = new EpubWriter.Options();
+                o.from = a; o.to = z; o.footnotes = foot; o.pageNumbers = nums; o.title = title;
+                if (fmt == 2) EpubWriter.write(b.title, b.author, tl, src, o, os);
+                else EpubWriter.writeText(b.title, tl, src, o, os);
+            }
+        }
+        return f;
+    }
+
+    private void shareFiles(List<File> files) {
+        try {
+            ArrayList<Uri> uris = new ArrayList<>();
+            for (File f : files) uris.add(FileProvider.getUriForFile(this, AUTHORITY, f));
+            Intent i;
+            if (uris.size() == 1) {
+                i = new Intent(Intent.ACTION_SEND);
+                i.setType(mimeOf(files.get(0).getName()));
+                i.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            } else {
+                i = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                i.setType("*/*");
+                i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            }
+            ClipData cd = ClipData.newRawUri(files.get(0).getName(), uris.get(0));
+            for (int k = 1; k < uris.size(); k++) cd.addItem(new ClipData.Item(uris.get(k)));
+            i.setClipData(cd);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i, "مشاركة " + (files.size() == 1 ? files.get(0).getName() : arNum(files.size()) + " ملفات")));
+        } catch (Exception e) { toast("تعذّرت المشاركة: " + e.getMessage()); }
+    }
+
+    private void saveFilesToTree(List<File> files, int fmt) {
+        Uri tree = exportTree();
+        if (tree == null) { toast("اختر المجلد الذي تُحفظ فيه الملفات"); chooseTree(() -> saveFilesToTree(files, fmt)); return; }
+        setBusy("⏳  الحفظ في المجلد…");
+        new Thread(() -> {
+            String err = null;
+            boolean perm = false;
+            List<String> names = new ArrayList<>();
+            long bytes = 0;
+            for (File f : files) {
+                try { copyToTree(tree, f); names.add(f.getName()); bytes += f.length(); }
+                catch (SecurityException e) { perm = true; break; }
+                catch (Exception e) { err = e.getMessage(); break; }
+            }
+            final String fe = err;
+            final boolean fp = perm;
+            final long fb = bytes;
+            runOnUiThread(() -> {
+                setBusy(null);
+                if (fp) { prefs.edit().remove("export_tree").apply(); toast("أُلغي إذن المجلد — اختره من جديد"); chooseTree(() -> saveFilesToTree(files, fmt)); return; }
+                if (fe != null && names.isEmpty()) { toast("تعذّر الحفظ: " + fe); return; }
+                LinearLayout v = dialogBox("✅ تم التصدير");
+                StringBuilder sb = new StringBuilder("حُفظ " + arNum(names.size()) + (names.size() == 1 ? " ملف" : " ملفات") + " (" + (fb >> 10) + " ك.ب) في:\n" + treeLabel(tree) + "\n");
+                for (int i = 0; i < Math.min(12, names.size()); i++) sb.append("\n• ").append(names.get(i));
+                if (names.size() > 12) sb.append("\n…");
+                if (fe != null) sb.append("\n\n⚠ توقف عند ملف: ").append(fe);
+                if (fmt == 0) sb.append("\n\nفي الشاملة 3.65 أضف الملف من أداة إضافة الكتب فيها. إن كان فيها كتاب قديم بالرقم نفسه فاحذفه أولًا.");
+                if (fmt == 1) sb.append("\n\nعند فتح ملف Word يسأل عن تحديث الحقول: وافق ليظهر الفهرس بأرقام صفحاته.");
+                TextView t = text(sb.toString(), 14, text, false);
+                t.setLineSpacing(dp(3), 1f);
+                v.addView(t, withBottom(matchWrap(), 12));
+                AlertDialog dlg = new AlertDialog.Builder(this).setView(wrapScroll(v)).create();
+                TextView ok = button("حسنًا", solid, solid, onSolid, 10, 15);
+                ok.setOnClickListener(x -> dlg.dismiss());
+                TextView sh = button("↗ مشاركتها أيضًا", card, neutralBorder, text, 10, 14);
+                sh.setOnClickListener(x -> { dlg.dismiss(); shareFiles(files); });
+                v.addView(ok, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)), 6));
+                v.addView(sh, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                showDialog(dlg);
+            });
+        }).start();
+    }
+
+    // ---------------------------------------------------------------- الاستيراد الجماعي
+    private interface ImportWork { void run(ImportItem it, String head) throws Exception; }
+
+    private static final class BatchJob {
+        final String key, title, sub, src;
+        final ImportWork work;
+        BatchJob(String key, String title, String sub, String src, ImportWork work) { this.key = key; this.title = title; this.sub = sub == null ? "" : sub; this.src = src; this.work = work; }
+    }
+
+    private boolean pickMode;
+    private final LinkedHashMap<String, BatchJob> picked = new LinkedHashMap<>();
+
+    /** يستورد الكتب واحدًا بعد واحد في خيط الاستيراد، وتقرير واحد في آخرها */
+    private void runBatch(String via, List<BatchJob> jobs, long cat) {
+        if (importing) { toast("انتظر حتى ينتهي الاستيراد الجاري"); return; }
+        if (jobs.isEmpty()) { toast("لا كتب جديدة للاستيراد"); return; }
+        importing = true; importCancel = false; reportUnseen = false; importReport.clear(); importStart = System.currentTimeMillis();
+        importCat = cat;
+        ImportService.start(this);
+        showImportStatus("📥  " + via + ": " + arNum(jobs.size()) + " كتابًا");
+        new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            int n = jobs.size();
+            for (int i = 0; i < n && !importCancel; i++) {
+                BatchJob j = jobs.get(i);
+                ImportItem it = new ImportItem();
+                it.file = via + ": " + j.title;
+                it.title = j.title;
+                String head = "📥  " + via + (n > 1 ? "  •  " + arNum(i + 1) + " من " + arNum(n) : "") + "  •  " + shorten(j.title, 26) + "\n";
+                importCat = cat;
+                try {
+                    if (j.src != null && lib.bookBySourceExact(j.src) > 0) { it.error = "موجود في مكتبتك من قبل"; }
+                    else j.work.run(it, head);
+                } catch (Throwable e) {
+                    Throwable c = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
+                    it.error = c instanceof Exception ? netError((Exception) c) : String.valueOf(c.getMessage());
+                }
+                addReport(it);
+            }
+            importCat = cat;
+            runOnUiThread(this::importFinished);
+        }).start();
+    }
+
+    private BatchJob gsJob(long id, String title, String author) {
+        return new BatchJob("gs:" + id, title, author, "goldenshamela:" + id, (it, head) -> {
+            progress(head + "بيانات الكتاب…");
+            JSONObject b = new JSONObject(Mcp.page(GS_API + "/guest/book/" + id, null)).getJSONObject("data");
+            if (!b.optBoolean("isdownloadable", true) || b.optString("fileurl").isEmpty()) throw new Exception("غير متاح للتنزيل في الذهبية");
+            String au = author == null ? "" : author;
+            if (au.isEmpty()) { JSONArray x = b.optJSONArray("author"); if (x != null && x.length() > 0 && x.optJSONObject(0) != null) au = x.optJSONObject(0).optString("authorname"); }
+            gsWork(b, title, au, it, head);
+        });
+    }
+
+    private BatchJob trJob(TBook b) {
+        String au = tAuthorName(b.author);
+        return new BatchJob("tr:" + b.id, b.name, au, "shamela:" + b.id, (it, head) -> turathWork(b.id, b.name, au, "", importCat, "المكتبة الشاملة", it, head));
+    }
+
+    private BatchJob ktJob(long id, String title, String author) {
+        return new BatchJob("kt:" + id, title, author, "ketab:" + id, (it, head) -> ketabWork(id, title, author, "", importCat, it, head));
+    }
+
+    private BatchJob safJob(String id, String title) {
+        return new BatchJob("saf:" + id, title, "", "safahat:" + id, (it, head) -> safWork(id, title, false, it, head));
+    }
+
+    private String pickMark(String key) { return pickMode ? (picked.containsKey(key) ? "☑  " : "☐  ") : ""; }
+
+    private void pickToggle(BatchJob j) {
+        if (picked.remove(j.key) == null) picked.put(j.key, j);
+        refreshKeepingScroll();
+    }
+
+    /** شريط التحديد فوق نتائج مصدر: «تحديد عدة كتب» ثم «استيراد المحدد إلى قسم»، و«كل النتائج إلى قسم» */
+    private void pickBar(String via, String suggest, List<BatchJob> visible, Runnable loadAll) {
+        if (visible.isEmpty() && !pickMode) return;
+        if (!pickMode) {
+            LinearLayout r = newLin();
+            r.setOrientation(LinearLayout.HORIZONTAL); r.setBaselineAligned(false);
+            TextView t = button("☑ تحديد كتب لاستيرادها معًا", card, neutralBorder, ink, 10, 13);
+            t.setOnClickListener(v -> { pickMode = true; picked.clear(); refreshKeepingScroll(); });
+            r.addView(t, weighted(42, 0, loadAll != null ? 3 : 0));
+            if (loadAll != null) {
+                TextView all = button("⬇ كل النتائج إلى قسم", solid, solid, onSolid, 10, 13);
+                all.setOnClickListener(v -> loadAll.run());
+                r.addView(all, weighted(42, 3, 0));
+            }
+            contentContainer.addView(r, withBottom(matchWrap(), 8));
+            return;
+        }
+        LinearLayout box = cardBox();
+        box.addView(text("المحدد: " + arNum(picked.size()) + " كتابًا — اضغط الكتاب لتحديده أو إلغائه", 13.5f, text, true));
+        LinearLayout r = newLin();
+        r.setOrientation(LinearLayout.HORIZONTAL); r.setBaselineAligned(false);
+        TextView all = button("تحديد الظاهر", card, neutralBorder, text, 10, 12.5f);
+        all.setOnClickListener(v -> { for (BatchJob j : visible) if (lib.bookBySourceExact(j.src) <= 0) picked.put(j.key, j); refreshKeepingScroll(); });
+        TextView none = button("إلغاء التحديد", card, neutralBorder, text, 10, 12.5f);
+        none.setOnClickListener(v -> { picked.clear(); refreshKeepingScroll(); });
+        TextView end = button("إنهاء", card, neutralBorder, muted, 10, 12.5f);
+        end.setOnClickListener(v -> { pickMode = false; picked.clear(); refreshKeepingScroll(); });
+        r.addView(all, weighted(38, 0, 3));
+        r.addView(none, weighted(38, 3, 3));
+        r.addView(end, weighted(38, 3, 0));
+        box.addView(r, withTop(matchWrap(), 8));
+        TextView go = button("⬇ استيراد المحدد (" + arNum(picked.size()) + ") إلى قسم…", solid, solid, onSolid, 10, 14.5f);
+        go.setEnabled(!picked.isEmpty());
+        go.setAlpha(picked.isEmpty() ? 0.5f : 1f);
+        go.setOnClickListener(v -> batchDialog(via, suggest, new ArrayList<>(picked.values())));
+        box.addView(go, withTop(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)), 8));
+        contentContainer.addView(box);
+    }
+
+    /** نافذة الدفعة: قسم جديد باسم مقترح (مثل اسم المؤلف) أو قسم موجود، ثم الاستيراد في الخلفية */
+    private void batchDialog(String via, String suggest, List<BatchJob> jobs0) {
+        List<BatchJob> jobs = new ArrayList<>();
+        int have = 0;
+        for (BatchJob j : jobs0) { if (j.src != null && lib.bookBySourceExact(j.src) > 0) have++; else jobs.add(j); }
+        LinearLayout v = dialogBox("استيراد " + arNum(jobs0.size()) + " كتابًا من " + via);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(8, jobs.size()); i++) sb.append(i == 0 ? "" : "\n").append("• ").append(shorten(jobs.get(i).title, 46));
+        if (jobs.size() > 8) sb.append("\n… و").append(arNum(jobs.size() - 8)).append(" غيرها");
+        if (have > 0) sb.append(sb.length() > 0 ? "\n\n" : "").append("منها ").append(arNum(have)).append(" في مكتبتك من قبل، فلن تُستورد مرة أخرى.");
+        TextView list = text(sb.toString(), 13.5f, text, false);
+        list.setLineSpacing(dp(3), 1f);
+        v.addView(list, withBottom(matchWrap(), 10));
+        v.addView(labelSmall("إلى أي قسم؟"));
+        final int[] mode = {0};
+        final long[] exist = {-1};
+        EditText name = dialogInput("اسم القسم الجديد", suggest == null ? "" : suggest.trim());
+        name.setSingleLine(true);
+        TextView ex = button("اختر القسم ▾", card, neutralBorder, text, 10, 13.5f);
+        ex.setVisibility(View.GONE);
+        ex.setOnClickListener(x -> pickCategory("إلى أي قسم؟", exist[0], false, cc -> { exist[0] = cc; ex.setText("القسم: " + lib.catName(cc)); }));
+        v.addView(segmented(new String[]{"قسم جديد", "قسم موجود"}, 0, i -> { mode[0] = i; name.setVisibility(i == 0 ? View.VISIBLE : View.GONE); ex.setVisibility(i == 1 ? View.VISIBLE : View.GONE); }), withBottom(matchWrap(), 8));
+        v.addView(name, withBottom(matchWrap(), 6));
+        v.addView(ex, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)), 6));
+        TextView note = text("تُستورد الكتب واحدًا بعد واحد في الخلفية، وتقرأ أثناءها ما شئت، ويمكنك إيقافها من شريط الاستيراد.", 12, muted, false);
+        note.setLineSpacing(dp(2), 1f);
+        v.addView(note, withBottom(matchWrap(), 10));
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(wrapScroll(v)).create();
+        TextView go = button("⬇ استيراد " + arNum(jobs.size()) + " كتابًا", solid, solid, onSolid, 10, 15);
+        go.setEnabled(!jobs.isEmpty());
+        go.setOnClickListener(x -> {
+            long cat;
+            if (mode[0] == 0) {
+                String n = name.getText().toString().trim();
+                if (n.isEmpty()) { toast("اكتب اسم القسم"); return; }
+                cat = -1;
+                for (LibraryDb.Cat c : lib.cats()) if (c.name.equals(n)) cat = c.id;
+                if (cat < 0) cat = lib.addCat(n);
+            } else {
+                if (exist[0] < 0) { toast("اختر القسم"); return; }
+                cat = exist[0];
+            }
+            dlg.dismiss();
+            pickMode = false;
+            picked.clear();
+            refreshKeepingScroll();
+            runBatch(via, jobs, cat);
+        });
+        v.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        showDialog(dlg);
+    }
+
+    /** كل كتب البحث الحالي في الذهبية (كل الصفحات) ← نافذة الدفعة */
+    private void gsLoadAll() {
+        final String q = gsQ;
+        final int mode = gsMode;
+        final long catId = gsCat;
+        if (q.isEmpty() && catId < 0) { toast("ابحث أولًا أو اختر قسمًا"); return; }
+        busyDialog("جارٍ جمع كل النتائج من الذهبية…", () -> {
+            List<BatchJob> jobs = new ArrayList<>();
+            for (int pg = 1; pg <= 60; pg++) {
+                StringBuilder u = new StringBuilder(GS_API + "/guest/book?page=" + pg);
+                if (!q.isEmpty()) u.append(mode == 0 ? "&filter%5Bbookname%5D=" : "&filter%5Bauthor.authorname%5D=").append(java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20"));
+                if (catId > 0) u.append("&filter%5Bcategories.categoryid%5D=").append(catId);
+                JSONArray a = gsData(new JSONObject(Mcp.page(u.toString(), null)));
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject b = a.getJSONObject(i);
+                    long id = b.optLong("bookid");
+                    jobs.add(gsJob(id, b.optString("bookname"), gsAuthors.getOrDefault(id, mode == 1 ? q : "")));
+                }
+                if (a.length() < 10) break;
+            }
+            return jobs;
+        }, o -> {
+            @SuppressWarnings("unchecked") List<BatchJob> jobs = (List<BatchJob>) o;
+            if (jobs.isEmpty()) { toast("لا نتائج"); return; }
+            batchDialog("الشاملة الذهبية", mode == 1 ? q : catId > 0 ? gsCatName : q, jobs);
+        });
+    }
+
+    /** أسماء المؤلفين في قائمة الذهبية (القائمة لا تحملها): تُجلب من بطاقة كل كتاب في الخلفية */
+    private final Map<Long, String> gsAuthors = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void gsFillAuthors(List<JSONObject> items) {
+        List<Long> need = new ArrayList<>();
+        for (JSONObject b : items) { long id = b.optLong("bookid"); if (id > 0 && !gsAuthors.containsKey(id)) need.add(id); }
+        if (need.isEmpty()) return;
+        new Thread(() -> {
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(4);
+            List<java.util.concurrent.Future<?>> fs = new ArrayList<>();
+            for (long id : need) fs.add(ex.submit(() -> {
+                try {
+                    JSONObject b = new JSONObject(Mcp.page(GS_API + "/guest/book/" + id, null)).getJSONObject("data");
+                    JSONArray a = b.optJSONArray("author");
+                    gsAuthors.put(id, a != null && a.length() > 0 && a.optJSONObject(0) != null ? a.optJSONObject(0).optString("authorname") : "");
+                } catch (Exception e) { gsAuthors.put(id, ""); }
+            }));
+            for (java.util.concurrent.Future<?> f : fs) try { f.get(); } catch (Exception ignored) { }
+            ex.shutdown();
+            runOnUiThread(() -> { if (current.type == GS || current.type == XS) refreshKeepingScroll(); });
+        }).start();
+    }
+
+    /** يحوّل نتيجة من البحث الخارجي (كتاب) إلى عمل استيراد، أو null إن لم يكن كتابًا يُستورد دفعة */
+    private BatchJob xsJob(String[] it) {
+        try {
+            switch (it[0]) {
+                case "gsbook": { long id = Long.parseLong(it[4]); String au = gsAuthors.getOrDefault(id, ""); return gsJob(id, it[1], au); }
+                case "book": { TBook b = tBooks.get(Integer.parseInt(it[4])); return b == null ? null : trJob(b); }
+                case "ktbook": { String au = it[2].contains("  •  ") ? it[2].substring(0, it[2].indexOf("  •  ")) : it[2]; if (au.equals("جامع الكتب الإسلامية")) au = ""; return ktJob(Long.parseLong(it[4]), it[1], au); }
+                default: return null;
+            }
+        } catch (Exception e) { return null; }
+    }
+
+    /** كل نتائج البحث الحالي في المصدر الخارجي (حتى ٣٠ دفعة) ← نافذة الدفعة */
+    private void xsLoadAll() {
+        final int src = xsSrc, mode = xsMode;
+        final String q = xsQ;
+        busyDialog("جارٍ جمع كل النتائج…", () -> {
+            List<BatchJob> jobs = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (int pg = 1; pg <= 30; pg++) {
+                Object[] r = xsFetch(src, mode, q, pg);
+                @SuppressWarnings("unchecked") List<String[]> g = (List<String[]>) r[0];
+                for (String[] it : g) { BatchJob j = xsJob(it); if (j != null && seen.add(j.key)) jobs.add(j); }
+                if (!(Boolean) r[2] || g.isEmpty() || src == XS_SHAMELA || src == XS_TURATH) break;
+            }
+            return jobs;
+        }, o -> {
+            @SuppressWarnings("unchecked") List<BatchJob> jobs = (List<BatchJob>) o;
+            if (jobs.isEmpty()) { toast("لا كتب تُستورد في هذه النتائج"); return; }
+            String sug = !xsAuthorName.isEmpty() ? xsAuthorName : !xsCatName.isEmpty() ? xsCatName : q;
+            batchDialog(xsName(), sug, jobs);
+        });
+    }
+
+    // ---------------------------------------------------------------- البحث المتقدم داخل القسم
+    private void catSearchDialog(long cat) {
+        LinearLayout v = dialogBox("🔍 البحث في كتب «" + shorten(lib.catName(cat), 30) + "»");
+        List<LibraryDb.BookRow> books = lib.books(cat, 0);
+        EditText q = dialogInput("كلمة أو عبارة", homeQuery == null ? "" : homeQuery);
+        q.setSingleLine(true);
+        v.addView(q, withBottom(matchWrap(), 8));
+        final int[] match = {prefs.getInt("cs_match", 0)};
+        v.addView(labelSmall("طريقة المطابقة"));
+        v.addView(segmented(new String[]{"ذكي", "عبارة متصلة", "كل الكلمات", "أي كلمة"}, match[0], i -> match[0] = i), withBottom(matchWrap(), 6));
+        TextView mh = text("«ذكي»: كل الكلمات، وتُقدَّم الصفحات التي جاءت فيها متتالية كما كتبتها ثم الأقرب فالأقرب.", 12, muted, false);
+        mh.setLineSpacing(dp(2), 1f);
+        v.addView(mh, withBottom(matchWrap(), 6));
+        final int[] where = {prefs.getInt("cs_where", 0)};
+        v.addView(labelSmall("أين يُبحث؟"));
+        v.addView(segmented(new String[]{"المتن والحواشي", "المتن فقط", "العناوين (الفهارس)"}, where[0], i -> where[0] = i), withBottom(matchWrap(), 6));
+        final boolean[] whole = {prefs.getBoolean("cs_whole", false)};
+        addSwitchRow(v, "الكلمة كاملة (لا ما يبدأ بها)", whole[0], x -> whole[0] = x);
+        // تحديد المؤلف أو الكتاب داخل القسم
+        Map<String, List<Long>> byAuthor = new java.util.TreeMap<>();
+        for (LibraryDb.BookRow b : books) byAuthor.computeIfAbsent(b.author == null || b.author.trim().isEmpty() ? "(بلا مؤلف)" : b.author.trim(), k -> new ArrayList<>()).add(b.id);
+        final List<Long> scope = new ArrayList<>();
+        final String[] scopeName = {""};
+        TextView sc = button("كل كتب القسم (" + arNum(books.size()) + ") ▾", card, neutralBorder, text, 10, 13.5f);
+        sc.setOnClickListener(x -> {
+            List<String> l = new ArrayList<>();
+            List<Runnable> a = new ArrayList<>();
+            l.add("📚 كل كتب القسم");
+            a.add(() -> { scope.clear(); scopeName[0] = ""; sc.setText("كل كتب القسم (" + arNum(books.size()) + ") ▾"); });
+            if (byAuthor.size() > 1) for (Map.Entry<String, List<Long>> e : byAuthor.entrySet()) {
+                l.add("✍ " + e.getKey() + "  (" + arNum(e.getValue().size()) + ")");
+                a.add(() -> { scope.clear(); scope.addAll(e.getValue()); scopeName[0] = "كتب " + e.getKey(); sc.setText(scopeName[0] + " ▾"); });
+            }
+            for (LibraryDb.BookRow b : books) {
+                l.add("📖 " + b.title);
+                a.add(() -> { scope.clear(); scope.add(b.id); scopeName[0] = "كتاب: " + b.title; sc.setText(shorten(scopeName[0], 40) + " ▾"); });
+            }
+            showSheet("حدّد المؤلف أو الكتاب", l, a);
+        });
+        v.addView(labelSmall("النطاق"));
+        v.addView(sc, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)), 10));
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(wrapScroll(v)).create();
+        TextView go = button("🔍 بحث", solid, solid, onSolid, 10, 15);
+        go.setOnClickListener(x -> {
+            String raw = q.getText().toString().trim();
+            if (raw.isEmpty()) { toast("اكتب كلمة أو عبارة"); return; }
+            prefs.edit().putInt("cs_match", match[0]).putInt("cs_where", where[0]).putBoolean("cs_whole", whole[0]).apply();
+            dlg.dismiss();
+            hideKeyboard();
+            homeQuery = raw;
+            addHistory(raw);
+            List<Long> ids = new ArrayList<>();
+            if (scope.isEmpty()) for (LibraryDb.BookRow b : books) ids.add(b.id); else ids.addAll(scope);
+            if (where[0] == 2) { tocSearch(raw, ids, scopeName[0].isEmpty() ? "قسم: " + lib.catName(cat) : scopeName[0]); return; }
+            Search s = newSearch(raw);
+            s.exact = match[0] == 1; s.any = match[0] == 3; s.smart = match[0] == 0; s.whole = whole[0]; s.bodyOnly = where[0] == 1;
+            if (scope.isEmpty()) { s.scopeCat = cat; s.scopeLabel = "قسم: " + lib.catName(cat); }
+            else { s.scopeIds = ids; s.scopeLabel = scopeName[0]; }
+            runSearchAsync(s);
+        });
+        v.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        showDialog(dlg);
+    }
+
+    /** البحث في عناوين الفهارس: سريع، والنتيجة تفتح الكتاب على صفحة العنوان */
+    private void tocSearch(String raw, List<Long> ids, String label) {
+        setBusy("⏳  البحث في العناوين…");
+        new Thread(() -> {
+            List<String> w = new ArrayList<>();
+            for (String x : Arabic.indexForm(raw).split(" ")) if (!x.isEmpty()) w.add(x);
+            List<String> labels = new ArrayList<>();
+            List<Runnable> acts = new ArrayList<>();
+            for (long id : ids) {
+                LibraryDb.BookRow b = lib.book(id);
+                if (b == null) continue;
+                for (Book.Toc t : tocOf(id)) {
+                    String n = Arabic.indexForm(t.title);
+                    boolean all = true;
+                    for (String x : w) if (!n.contains(x)) { all = false; break; }
+                    if (!all) continue;
+                    labels.add(t.title + "\n     ← " + shorten(b.title, 40) + "  •  ص " + arNum(t.page + 1));
+                    final int pg = t.page;
+                    acts.add(() -> openBook(id, pg, raw));
+                    if (labels.size() >= 400) break;
+                }
+                if (labels.size() >= 400) break;
+            }
+            runOnUiThread(() -> {
+                setBusy(null);
+                if (labels.isEmpty()) { toast("لا عنوان فيه «" + raw + "» في " + label); return; }
+                showSheet(arNum(labels.size()) + " عنوانًا في " + label, labels, acts);
+            });
+        }).start();
+    }
+
+    // ---------------------------------------------------------------- التعرّف الضوئي (من صورة إلى نص)
+    private final ActivityResultLauncher<String[]> ocrPickLauncher = registerForActivityResult(
+            new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
+                if (uris != null && !uris.isEmpty()) ocrRun(new ArrayList<>(uris));
+            });
+
+    private String ocrKey() {
+        String k = prefs.getString("ocr_key", "").trim();
+        if (k.isEmpty() && prefs.getString("ai_url", "").contains("generativelanguage")) k = prefs.getString("ai_key", "").trim();
+        return k;
+    }
+
+    private long ocrCat() {
+        String n = "محوّل بالتعرّف الضوئي — للمراجعة";
+        for (LibraryDb.Cat c : lib.cats()) if (c.name.equals(n)) return c.id;
+        return lib.addCat(n);
+    }
+
+    private long arabiCat() {
+        String n = "محوّل بأدوات العربية — للمراجعة";
+        for (LibraryDb.Cat c : lib.cats()) if (c.name.equals(n)) return c.id;
+        return lib.addCat(n);
+    }
+
+    private void ocrMenu() {
+        List<String> l = new ArrayList<>();
+        List<Runnable> a = new ArrayList<>();
+        l.add("🖼 صور من الهاتف (كل صورة صفحة)");
+        a.add(() -> ocrPick(new String[]{"image/*"}));
+        l.add("📄 كتاب PDF مصوَّر (بلا نص)");
+        a.add(() -> ocrPick(new String[]{"application/pdf"}));
+        l.add("🛠 الأدوات العربية (داخل التطبيق، وما تنزّله يُستورد وحده)");
+        a.add(() -> { Intent i = new Intent(this, ToolsActivity.class); i.putExtra("url", "https://arabi.tools/"); i.putExtra("title", "الأدوات العربية — ما تنزّله يُستورد إلى «محوّل بأدوات العربية»"); try { startActivity(i); } catch (Exception e) { toast(e.getMessage()); } });
+        l.add("🔑 مفتاح Gemini المجاني للتعرّف" + (ocrKey().isEmpty() ? " (لم يُضف بعد)" : " ✓"));
+        a.add(this::ocrKeyDialog);
+        showSheet("من صورة إلى نص (تعرّف ضوئي)", l, a);
+    }
+
+    private void ocrPick(String[] types) {
+        if (ocrKey().isEmpty()) { ocrKeyDialog(); return; }
+        try { ocrPickLauncher.launch(types); } catch (Exception e) { toast("تعذّر فتح الملفات: " + e.getMessage()); }
+    }
+
+    private void ocrKeyDialog() {
+        LinearLayout v = dialogBox("🔑 مفتاح Gemini للتعرّف الضوئي");
+        TextView t = text("التعرّف على النص العربي في الصور يجري بنموذج Gemini من Google، وهو أدق ما يتاح مجانًا للخط العربي والحواشي. المفتاح مجاني: ادخل aistudio.google.com بحساب Google، ثم «Get API key»، وانسخه والصقه هنا.\n\nالحد المجاني محدود في اليوم والدقيقة؛ فالكتاب الطويل يُقسَّم على أيام، أو استعمل برنامج الويندوز (يتعرّف بلا إنترنت عبر Tesseract).", 13.5f, text, false);
+        t.setLineSpacing(dp(3), 1f);
+        v.addView(t, withBottom(matchWrap(), 10));
+        EditText k = dialogInput("المفتاح", prefs.getString("ocr_key", ""));
+        k.setSingleLine(true);
+        v.addView(k, withBottom(matchWrap(), 10));
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(wrapScroll(v)).create();
+        TextView open = button("فتح aistudio.google.com", card, neutralBorder, text, 10, 13.5f);
+        open.setOnClickListener(x -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))); } catch (Exception ignored) { } });
+        TextView ok = button("حفظ", solid, solid, onSolid, 10, 15);
+        ok.setOnClickListener(x -> { prefs.edit().putString("ocr_key", k.getText().toString().trim()).apply(); dlg.dismiss(); toast(ocrKey().isEmpty() ? "لا مفتاح" : "حُفظ المفتاح ✓"); });
+        v.addView(ok, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)), 6));
+        v.addView(open, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        showDialog(dlg);
+    }
+
+    /** الصور كتاب واحد (كل صورة صفحة)، وكل PDF كتاب؛ تُوضع في قسم «محوّل بالتعرّف الضوئي — للمراجعة» */
+    private void ocrRun(List<Uri> uris) {
+        final String key = ocrKey();
+        List<Uri> images = new ArrayList<>(), pdfs = new ArrayList<>();
+        for (Uri u : uris) { String n = displayName(u).toLowerCase(Locale.ROOT); String t = getContentResolver().getType(u); if (n.endsWith(".pdf") || "application/pdf".equals(t)) pdfs.add(u); else images.add(u); }
+        List<BatchJob> jobs = new ArrayList<>();
+        if (!images.isEmpty()) {
+            String title = niceTitle("", displayName(images.get(0)));
+            jobs.add(new BatchJob("ocrimg", title + (images.size() > 1 ? " (" + arNum(images.size()) + " صورة)" : ""), "", null, (it, head) -> {
+                Book bk = new Book();
+                bk.format = "ocr"; bk.title = title; bk.author = "";
+                bk.info = "حُوّل بالتعرّف الضوئي (Gemini) من " + images.size() + " صورة — راجِعه.";
+                bk.source = "ocr:" + System.currentTimeMillis();
+                for (int i = 0; i < images.size() && !importCancel; i++) {
+                    progress(head + "التعرّف على الصورة " + arNum(i + 1) + " من " + arNum(images.size()) + "…");
+                    android.graphics.Bitmap bm = ocrDecode(images.get(i));
+                    String[] bf = GeminiOcr.page(key, bm);
+                    bm.recycle();
+                    bk.addPage("", String.valueOf(i + 1), bf[0], bf[1]);
+                }
+                ocrSave(bk, it, head);
+            }));
+        }
+        for (Uri u : pdfs) {
+            String title = niceTitle("", displayName(u));
+            jobs.add(new BatchJob("ocrpdf:" + u, title, "", null, (it, head) -> {
+                File tmp = new File(getCacheDir(), "ocr" + System.nanoTime() + ".pdf");
+                try (InputStream in = getContentResolver().openInputStream(u); OutputStream os = new FileOutputStream(tmp)) {
+                    if (in == null) throw new IOException("تعذّر فتح الملف");
+                    byte[] buf = new byte[1 << 16]; int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                }
+                Book bk = new Book();
+                bk.format = "ocr"; bk.title = title; bk.author = "";
+                bk.source = "ocr:" + System.currentTimeMillis();
+                try (android.os.ParcelFileDescriptor fd = android.os.ParcelFileDescriptor.open(tmp, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                     android.graphics.pdf.PdfRenderer pr = new android.graphics.pdf.PdfRenderer(fd)) {
+                    int n = pr.getPageCount();
+                    bk.info = "حُوّل بالتعرّف الضوئي (Gemini) من PDF مصوَّر في " + n + " صفحة — راجِعه.";
+                    for (int i = 0; i < n && !importCancel; i++) {
+                        progress(head + "التعرّف على الصفحة " + arNum(i + 1) + " من " + arNum(n) + "…");
+                        android.graphics.Bitmap bm;
+                        try (android.graphics.pdf.PdfRenderer.Page pg = pr.openPage(i)) {
+                            float sc = Math.min(3f, 1700f / Math.max(1, pg.getWidth()));
+                            bm = android.graphics.Bitmap.createBitmap(Math.max(1, (int) (pg.getWidth() * sc)), Math.max(1, (int) (pg.getHeight() * sc)), android.graphics.Bitmap.Config.ARGB_8888);
+                            bm.eraseColor(Color.WHITE);
+                            pg.render(bm, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                        }
+                        String[] bf = GeminiOcr.page(key, bm);
+                        bm.recycle();
+                        bk.addPage("", String.valueOf(i + 1), bf[0], bf[1]);
+                    }
+                } finally {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+                ocrSave(bk, it, head);
+            }));
+        }
+        runBatch("التعرّف الضوئي", jobs, ocrCat());
+    }
+
+    private android.graphics.Bitmap ocrDecode(Uri u) throws IOException {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+        int s = 1;
+        while (Math.max(o.outWidth, o.outHeight) / s > 2400) s *= 2;
+        android.graphics.BitmapFactory.Options o2 = new android.graphics.BitmapFactory.Options();
+        o2.inSampleSize = s;
+        android.graphics.Bitmap bm;
+        try (InputStream in = getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, o2); }
+        if (bm == null) throw new IOException("ليست صورة يمكن قراءتها");
+        return bm;
+    }
+
+    private void ocrSave(Book bk, ImportItem it, String head) throws Exception {
+        if (bk.pages.isEmpty()) throw new Exception("لم يُستخرج نص");
+        for (Book.Page p : bk.pages) { p.body = com.maktabati.core.TextFix.clean(p.body, null).trim(); p.foot = com.maktabati.core.TextFix.clean(p.foot, null).trim(); }
+        Importer.finish(bk);
+        it.fmt = "ocr"; it.pages = bk.pages.size(); it.toc = bk.toc.size(); it.tocKind = bk.tocKind;
+        it.bookId = lib.insertBook(bk, importCat, x -> progress(head + x));
+    }
+
+    /** اختبار آلي: يصدّر كتب المكتبة إلى الشاملة 3.65 (فرادى ومدموجة) وWord وEPUB ثم يقرؤها ثانية ويكتب تقريرًا */
+    private void demoExportTest() {
+        StringBuilder r = new StringBuilder();
+        File dir = new File(getExternalFilesDir(null), "demo-out");
+        deleteTree(dir);
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        try {
+            List<Long> ids = new ArrayList<>();
+            Map<Long, LibraryDb.BookRow> rows = new HashMap<>();
+            for (LibraryDb.BookRow b : lib.books(-1, 0)) if (b.pages > 0 && b.pages < 2500 && ids.size() < 4) { ids.add(b.id); rows.put(b.id, b); }
+            for (long id : ids) {
+                LibraryDb.BookRow b = rows.get(id);
+                List<File> fs = exportBok(dir, java.util.Collections.singletonList(id), true, true, false, "", "", 0, -1);
+                for (File f : fs) {
+                    List<Book> back = Importer.importFile(f, f.getName(), x -> { });
+                    Book k = back.get(0);
+                    r.append("BOK ").append(b.pages == k.pages.size() ? "OK" : "MISMATCH").append(" «").append(b.title).append("» pages ").append(b.pages).append("->").append(k.pages.size())
+                            .append(" toc ").append(b.tocCount).append("->").append(k.toc.size()).append(" size ").append(f.length() >> 10).append("KB title=«").append(k.title).append("»\n");
+                    Book.Page p0 = lib.page(id, Math.min(1, b.pages - 1)), q0 = k.pages.get(Math.min(1, k.pages.size() - 1));
+                    r.append("    text ").append(Arabic.indexForm(p0.body).equals(Arabic.indexForm(q0.body)) ? "SAME" : "DIFF").append(" foot ").append(Arabic.indexForm(p0.foot).equals(Arabic.indexForm(q0.foot)) ? "SAME" : "DIFF").append("\n");
+                }
+            }
+            int total = 0;
+            for (long id : ids) total += rows.get(id).pages;
+            List<File> comb = exportBok(dir, ids, true, true, true, "مجموعة تجريبية", "", 0, -1);
+            Book k = Importer.importFile(comb.get(0), comb.get(0).getName(), x -> { }).get(0);
+            Set<String> parts = new HashSet<>();
+            for (Book.Page p : k.pages) parts.add(p.part);
+            r.append("COMBINED ").append(total == k.pages.size() ? "OK" : "MISMATCH").append(" books=").append(ids.size()).append(" pages ").append(total).append("->").append(k.pages.size())
+                    .append(" parts=").append(parts.size()).append(" toc=").append(k.toc.size()).append(" title=«").append(k.title).append("»\n");
+            File dx = exportOne(dir, ids.get(0), 1, true, true, true, false, 0, -1, null, 1, 1);
+            Book kd = Importer.importFile(dx, dx.getName(), x -> { }).get(0);
+            r.append("DOCX size ").append(dx.length() >> 10).append("KB reimport pages=").append(kd.pages.size()).append(" toc=").append(kd.toc.size()).append("\n");
+            File ep = exportOne(dir, ids.get(0), 2, true, true, true, false, 0, -1, null, 1, 1);
+            Book ke = Importer.importFile(ep, ep.getName(), x -> { }).get(0);
+            r.append("EPUB size ").append(ep.length() >> 10).append("KB reimport pages=").append(ke.pages.size()).append(" toc=").append(ke.toc.size()).append("\n");
+        } catch (Throwable e) { r.append("ERROR ").append(e).append("\n"); android.util.Log.w("Maktabati", "demo: exporttest", e); }
+        try (OutputStream o = new FileOutputStream(new File(dir, "export-report.txt"))) { o.write(r.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
+        android.util.Log.w("Maktabati", "EXPORT REPORT\n" + r);
+    }
 }
