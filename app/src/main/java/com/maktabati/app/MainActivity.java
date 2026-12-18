@@ -4455,6 +4455,9 @@ public class MainActivity extends AppCompatActivity {
         TextView ttsSet = button("🔧 الأصوات العربية في الهاتف", card, neutralBorder, text, 12, 14);
         ttsSet.setOnClickListener(v -> openTtsSettings());
         contentContainer.addView(ttsSet, withTop(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)), 6));
+        TextView freeV = button("🎙 أصوات عربية مجانية إضافية", card, neutralBorder, text, 12, 14);
+        freeV.setOnClickListener(v -> freeVoicesDialog());
+        contentContainer.addView(freeV, withTop(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)), 6));
         TextView ttsHint = text("الصوت يأتي من محرك الكلام في هاتفك. لأفضل نطق عربي ثبّت صوت «العربية» من خدمات الكلام من Google، "
                 + "ويمكنك اختيار الصوت والمحرك من زر «🗣 الصوت» أثناء الاستماع. وللأصوات الطبيعية جدًا أرسل الكتاب إلى ElevenReader.", 12, muted, false);
         ttsHint.setLineSpacing(dp(3), 1f);
@@ -13902,6 +13905,26 @@ public class MainActivity extends AppCompatActivity {
         cp.setOnClickListener(x -> { copyText(it[6].trim() + "\n\n[" + it[1] + "، " + it[2].replace("  •  ", "، ") + "]"); toast("نُسخ ✓"); });
         v.addView(imp, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)), 6));
         v.addView(cp, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        showDialog(dlg);
+    }
+
+    /** أصوات مجانية تُضاف إلى الهاتف فتظهر في قائمة الأصوات؛ لا تغيّر إعداد ElevenReader ولا الصوت المختار */
+    private void freeVoicesDialog() {
+        LinearLayout v = dialogBox("🎙 أصوات عربية مجانية إضافية");
+        TextView t = text("إعدادك الحالي (ElevenReader والصوت الذي اخترته) يبقى كما هو. هذه أصوات مجانية تُثبَّت في الهاتف محركًا للكلام، فتظهر في زر «🗣 الصوت» أثناء الاستماع، وتختارها متى شئت:\n\n"
+                + "• صوت «كريم» العربي بلا إنترنت (Piper عبر sherpa-onnx): مجاني مفتوح المصدر، يعمل دون اتصال. ثبّت تطبيق المحرك (نسخة arm64 لهاتفك) ثم اختره من إعدادات «تحويل النص إلى كلام» أو من زر الصوت.\n\n"
+                + "• أصوات Google العربية (خدمات الكلام من Google): مجانية، ثبّت بيانات «العربية» من إعدادات الكلام.\n\n"
+                + "• Samsung TTS في S24: فيه صوت عربي مجاني، فعّله من إعدادات الكلام في الهاتف.\n\n"
+                + "وفي برنامج الويندوز تعمل أصوات Microsoft الطبيعية (حامد وشاكر وغيرهما) مجانًا من داخل البرنامج.", 13.5f, text, false);
+        t.setLineSpacing(dp(4), 1f);
+        v.addView(t, withBottom(matchWrap(), 12));
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(wrapScroll(v)).create();
+        TextView k = button("صفحة محرك «كريم» (sherpa-onnx)", solid, solid, onSolid, 10, 14);
+        k.setOnClickListener(x -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html"))); } catch (Exception ignored) { } });
+        TextView st = button("🔧 إعدادات الكلام في الهاتف", card, neutralBorder, text, 10, 14);
+        st.setOnClickListener(x -> { dlg.dismiss(); openTtsSettings(); });
+        v.addView(k, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)), 6));
+        v.addView(st, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         showDialog(dlg);
     }
 }
