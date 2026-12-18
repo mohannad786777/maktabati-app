@@ -12866,7 +12866,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout optBox = newLin();
         optBox.setOrientation(LinearLayout.VERTICAL);
         final Runnable[] fillOpts = new Runnable[1];
-        v.addView(segmented(new String[]{"الشاملة 3.65", "Word", "EPUB", "نص"}, fmt[0], i -> { fmt[0] = i; fillOpts[0].run(); }), withBottom(matchWrap(), 8));
+        v.addView(segmented(new String[]{"الشاملة", "Word", "EPUB", "نص"}, fmt[0], i -> { fmt[0] = i; fillOpts[0].run(); }), withBottom(matchWrap(), 8));
 
         // النطاق للكتاب الواحد
         final int[] range = {0};
@@ -13082,7 +13082,7 @@ public class MainActivity extends AppCompatActivity {
 
     private byte[] bokTemplate() throws Exception {
         synchronized (MainActivity.class) {
-            if (bokTpl == null) try (InputStream in = getAssets().open("bok/template.bok.gz")) { bokTpl = com.maktabati.core.BokWriter.template(in); }
+            if (bokTpl == null) try (InputStream in = getAssets().open("bok/template.gzbin")) { bokTpl = com.maktabati.core.BokWriter.template(in); }
             return bokTpl;
         }
     }
