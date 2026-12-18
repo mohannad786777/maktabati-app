@@ -57,6 +57,9 @@ function fixOpsHtml(pfx, o = {}) {
   const ck = (id, on, label) => `<label class="ck"><input type="checkbox" id="${pfx}${id}" ${on ? "checked" : ""}> ${label}</label>`;
   const q = o.quran || {};
   return `<div class="col" style="gap:6px;line-height:1.9">
+    <b>كتاب محوَّل من صور (الأدوات العربية، Word أو PDF مصوَّر)</b>
+    ${ck("oc", !!o.ocr, "إصلاح ما يفسده التحويل: أرقام الصفحات المنفردة، والأسطر التائهة (6، 127)، والكلمة التي قفزت من سطرها تُرد إلى مكانها، وجمع الأسطر فقرات")}
+    <div class="row" style="flex-wrap:wrap;margin-inline-start:22px">${ck("ot", o.ocrToc !== false, "مع فهرس من عناوين الكتاب (الجزء، المحور، الباب، الصفة…)")}${ck("od", !!o.ocrDrop, "واحذف الكلمة القافزة التي لم يُعرف مكانها")}</div>
     <b>الفقرات والأسطر</b>
     ${ck("rf", o.reflow !== false, "ربط الأسطر المكسورة في فقرات (كلمة أو كلمتان في سطر، وسطر فارغ وسط الجملة)")}
     ${ck("st", o.stray !== false, "الحروف والكلمات المبعثرة في سطر وحدها: تُرد إلى مكانها («و» تلتصق بما بعدها)، وإلا تُحذف")}
@@ -76,12 +79,13 @@ function fixOpsHtml(pfx, o = {}) {
 function fixOpsRead(box, pfx) {
   const v = id => { const e = $("#" + pfx + id, box); return e ? e.checked : false; };
   const ft = $("#" + pfx + "ft > div.on", box);
-  return { reflow: v("rf"), stray: v("st"), punct: v("pu"), clean: v("cl"), headers: v("hd"), foot: ft ? ft.dataset.v : "off", refs: v("rr"), spell: v("sp"), ai: v("ai"),
+  return { ocr: v("oc"), ocrToc: v("ot"), ocrDrop: v("od"), reflow: v("rf"), stray: v("st"), punct: v("pu"), clean: v("cl"), headers: v("hd"), foot: ft ? ft.dataset.v : "off", refs: v("rr"), spell: v("sp"), ai: v("ai"),
     quran: { on: v("qo"), tashkeel: v("qt"), brackets: v("qb"), ref: v("qr"), unmarked: v("qu") }, toc: v("tc") };
 }
 function fixOpsBind(box, pfx) { $$("#" + pfx + "ft > div", box).forEach(x => x.onclick = () => $$("#" + pfx + "ft > div", box).forEach(y => y.classList.toggle("on", y === x))); }
 function statsHtml(r) {
-  const s = r.stats || {}, rows = [["سطرًا مكسورًا وُصل", s.joined], ["منها كلمة أو كلمتان في سطر", s.fragments], ["حرفًا أو كلمة مبعثرة", s.stray], ["علامة ترقيم منفصلة", s.punct],
+  const s = r.stats || {}, rows = [["رقم صفحة منفردًا حُذف", s.ocrPageNums], ["سطرًا تائهًا بلا حروف حُذف", s.ocrNoise], ["كلمة قافزة رُدّت إلى مكانها", s.ocrPlaced], ["كلمة قافزة حُذفت", s.ocrDropped],
+    ["سطرًا جُمع في فقرته", s.ocrJoined], ["عنوانًا في الفهرس الجديد", s.ocrToc], ["سطرًا مكسورًا وُصل", s.joined], ["منها كلمة أو كلمتان في سطر", s.fragments], ["حرفًا أو كلمة مبعثرة", s.stray], ["علامة ترقيم منفصلة", s.punct],
     ["رمزًا غريبًا", s.symbols], ["محرفًا خفيًا", s.invisible], ["موضع فراغات", s.spaces], ["سطرًا فارغًا وسط الجملة", s.emptyLines], ["كتلة حاشية متداخلة", s.notes],
     ["آية وُجدت", s.quranFound], ["منها مطابقة", s.quranExact], ["منها تختلف عن المصحف", s.quranWrong], ["غير معلَّمة", s.quranUnmarked], ["آية ستتغير", s.quranChanged], ["تصحيحًا إملائيًا", r.spellCount]];
   return `<div class="fxstat">${rows.filter(x => x[1]).map(([l, n]) => `<div><b>${arNum(n)}</b><span>${l}</span></div>`).join("") || `<div class="muted">لم أجد ما يحتاج إصلاحًا بهذه الخيارات.</div>`}</div>`;
@@ -104,8 +108,9 @@ async function fixBookDialog(id, after) {
       const r = await api("x/fix/preview", { book: id, ops });
       o.innerHTML = `<div class="card" style="margin-top:10px"><b>وجدتُ في ${arNum(r.pages)} صفحة — ستتغير ${arNum(r.changed)} صفحة${r.broken ? ` • في ${arNum(r.broken)} صفحة أسطر مكسورة كثيرة` : ""}:</b>${statsHtml(r)}
         ${r.spell && r.spell.length ? `<div class="muted small" style="margin-top:6px">عينة التصحيح الإملائي: ${r.spell.map(esc).join(" • ")}</div>` : ""}
+        ${r.toc && r.toc.length ? `<details style="margin-top:6px"><summary>الفهرس الذي سيُبنى (${arNum(r.stats.ocrToc)} عنوانًا)</summary><div style="max-height:30vh;overflow:auto;line-height:1.8">${r.toc.map(t => `<div style="padding-inline-start:${(t.l - 1) * 18}px">${esc(t.t)} <span class="muted small">ص ${arNum(t.p)}</span></div>`).join("")}</div></details>` : ""}
         ${r.sample.map(x => `<div class="fxs"><div class="muted small">صفحة ${esc(x.label)}</div><div class="fxc"><div><div class="muted small">قبل</div><pre>${esc(x.before)}</pre></div><div><div class="muted small">بعد</div><pre>${esc(x.after)}</pre></div></div></div>`).join("")}</div>`;
-      $("#fxa", d).disabled = !r.changed && !ops.ai;
+      $("#fxa", d).disabled = !r.changed && !ops.ai && !(r.toc && r.toc.length);
       $("#fxa", d).textContent = `طبّق على ${arNum(r.changed)} صفحة`;
     } catch (e) { o.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
   };

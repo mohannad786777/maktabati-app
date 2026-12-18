@@ -450,14 +450,14 @@ jobs:
           gradle -p desktop stage -q
           $mods = "java.base,java.desktop,java.sql,java.net.http,jdk.httpserver,java.logging,java.naming,jdk.crypto.ec,jdk.crypto.cryptoki,java.management,jdk.unsupported,java.xml,jdk.charsets,jdk.localedata,jdk.zipfs"
           jpackage --type app-image --name MaktabatiShamela --input desktop/build/stage --main-jar maktabati.jar --main-class com.maktabati.app.Desk `
-            --icon desktop/maktabati.ico --app-version 26.12.17 --vendor "Maktabati" --description "Maktabati Shamela library" `
+            --icon desktop/maktabati.ico --app-version 26.12.18 --vendor "Maktabati" --description "Maktabati Shamela library" `
             --java-options "-Dfile.encoding=UTF-8" --java-options "-Xmx2g" --java-options "-Dsun.stdout.encoding=UTF-8" `
             --add-modules $mods --jlink-options "--strip-debug --no-man-pages --no-header-files --compress=2" --dest out
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item desktop/windows/README.txt out/MaktabatiShamela/ -ErrorAction SilentlyContinue
           Compress-Archive -Path out/MaktabatiShamela -DestinationPath out/MaktabatiShamela-Windows.zip -Force
           Get-Item out/MaktabatiShamela-Windows.zip | Format-List Name,Length
-          jpackage --type exe --name MaktabatiShamela --app-image out/MaktabatiShamela --app-version 26.12.17 --vendor "Maktabati" `
+          jpackage --type exe --name MaktabatiShamela --app-image out/MaktabatiShamela --app-version 26.12.18 --vendor "Maktabati" `
             --win-shortcut --win-menu --win-menu-group "Maktabati" --win-dir-chooser --win-per-user-install --win-upgrade-uuid 6f1d0a2e-4b7c-4f8e-9a51-3c2d1e0f9b77 --dest out
           Get-ChildItem out | Format-Table Name,Length
       - name: Smoke test the packaged program on Windows

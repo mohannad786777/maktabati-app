@@ -7669,7 +7669,8 @@ public class MainActivity extends AppCompatActivity {
         hint.setLineSpacing(dp(3), 1f);
         hint.setPadding(dp(4), 0, dp(4), dp(8));
         contentContainer.addView(hint);
-        String[][] opts = {{"cl_symbols", "الرموز الغريبة الخارجة عن السياق (□ ¬ محارف التحكم)", "1"},
+        String[][] opts = {{"cl_ocr", "📷 كتاب محوَّل من صور (الأدوات العربية، Word أو PDF مصوَّر): تُحذف أرقام الصفحات المنفردة والأسطر التائهة (6، 127)، وتُرد الكلمة التي قفزت من سطرها إلى مكانها، وتُجمع الأسطر فقرات، ويُبنى فهرس من عناوينه (الجزء، المحور، الباب…)", "0"},
+                {"cl_symbols", "الرموز الغريبة الخارجة عن السياق (□ ¬ محارف التحكم)", "1"},
                 {"cl_repl", "محارف الاستبدال المكسورة (�)", "1"},
                 {"cl_spaces", "المسافات والأسطر الفارغة الزائدة", "1"},
                 {"cl_html", "بقايا HTML (وسوم و&nbsp;)", "1"},
@@ -7722,6 +7723,7 @@ public class MainActivity extends AppCompatActivity {
             if (cleanPreview.isEmpty()) { toast("اضغط «معاينة» أولًا"); return; }
             List<Object[]> ch = new ArrayList<>(cleanPreview);
             cleanPreview.clear(); cleanSummary = ""; cleanSamples.clear();
+            if (cleanOcrToc != null && !cleanOcrToc.isEmpty()) { lib.replaceToc(sc.book, cleanOcrToc, "auto"); cleanOcrToc = null; }
             runChanges(sc.book, "clean", "تنظيف الكتاب", ch);
         });
         actionBar.addView(prev, weighted(46, 0, 4));
@@ -7729,6 +7731,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private final List<String> spellSample = new ArrayList<>();
+    private List<Book.Toc> cleanOcrToc;
 
     private void previewClean(Screen sc) {
         setBusy("⏳ معاينة التنظيف…");
@@ -7743,7 +7746,16 @@ public class MainActivity extends AppCompatActivity {
             List<Object[]> ch = new ArrayList<>();
             List<String[]> samples = new ArrayList<>();
             long removed = 0;
-            boolean reflow = prefs.getBoolean("cl_reflow", false), footSplit = prefs.getBoolean("cl_foot", false), qOn = prefs.getBoolean("cl_quran", false);
+            boolean ocrOn = prefs.getBoolean("cl_ocr", false);
+            boolean reflow = !ocrOn && prefs.getBoolean("cl_reflow", false), footSplit = prefs.getBoolean("cl_foot", false), qOn = prefs.getBoolean("cl_quran", false);
+            com.maktabati.core.OcrFix.Stats ost = new com.maktabati.core.OcrFix.Stats();
+            List<String> ocrBodies = null;
+            List<Book.Toc> ocrToc = null;
+            if (ocrOn) {
+                ocrBodies = new ArrayList<>();
+                com.maktabati.core.OcrFix.fixAll(bodies, new com.maktabati.core.OcrFix.Options(), ost, ocrBodies);
+                ocrToc = com.maktabati.core.OcrFix.autoToc(ocrBodies);
+            }
             com.maktabati.core.TextFix.Options to = new com.maktabati.core.TextFix.Options();
             to.clean = false; to.reflow = reflow; to.stray = reflow && prefs.getBoolean("cl_stray", true); to.punct = to.stray;
             com.maktabati.core.TextFix.Stats tst = new com.maktabati.core.TextFix.Stats();
@@ -7751,9 +7763,10 @@ public class MainActivity extends AppCompatActivity {
             qo.ref = prefs.getBoolean("cl_quran_ref", false);
             com.maktabati.core.QuranCheck qc = qOn ? quran() : null;
             int[] qs = new int[3]; int notes = 0;
-            for (Object[] p : pages) {
+            for (int pi = 0; pi < pages.size(); pi++) {
+                Object[] p = pages.get(pi);
                 String b0 = (String) p[1], f0 = (String) p[2];
-                String b1 = com.maktabati.core.Cleaner.clean(b0, o, rep), f1 = com.maktabati.core.Cleaner.clean(f0, o, null);
+                String b1 = com.maktabati.core.Cleaner.clean(ocrBodies != null ? ocrBodies.get(pi) : b0, o, rep), f1 = com.maktabati.core.Cleaner.clean(f0, o, null);
                 if (footSplit) { com.maktabati.core.FootDetect.SplitAll sa = com.maktabati.core.FootDetect.splitAll(b1, f1); if (sa.blocks > 0) { notes += sa.blocks; b1 = sa.body; f1 = com.maktabati.core.FootDetect.format(sa.foot); } }
                 if (reflow) { b1 = com.maktabati.core.TextFix.reflow(b1, to, tst); f1 = com.maktabati.core.TextFix.reflowFoot(f1, tst); }
                 if (qc != null) { com.maktabati.core.QuranFix.Result qr = com.maktabati.core.QuranFix.apply(qc, b1, qo); b1 = qr.text; qs[0] += qr.found; qs[1] += qr.changed; qs[2] += qr.unmarked; }
@@ -7778,12 +7791,15 @@ public class MainActivity extends AppCompatActivity {
                 for (Map.Entry<String, Integer> e : es) { spellTotal += e.getValue(); if (spl.size() < 15) spl.add("• " + e.getKey() + (e.getValue() > 1 ? "   (" + arNum(e.getValue()) + " مرة)" : "")); }
             }
             final int st = spellTotal;
-            final String extra = (reflow ? "\nالفقرات: " + arNum(tst.joined) + " سطرًا وُصل (منها " + arNum(tst.fragments) + " كلمة أو كلمتان في سطر)، " + arNum(tst.stray) + " مبعثرًا، " + arNum(tst.punct) + " علامة ترقيم منفصلة، " + arNum(tst.symbols) + " رمزًا." : "")
+            final List<Book.Toc> fToc = ocrToc;
+            final String extra = (ocrOn ? "\nالمحوَّل من صور: " + arNum(ost.pageNums) + " رقم صفحة منفردًا، " + arNum(ost.noise) + " سطرًا تائهًا، " + arNum(ost.placed) + " كلمة قافزة رُدّت إلى مكانها، " + arNum(ost.joined) + " سطرًا جُمع في فقرته"
+                    + (fToc != null && !fToc.isEmpty() ? "، وفهرس جديد من " + arNum(fToc.size()) + " عنوانًا (يحل محل الحالي عند التطبيق)." : ".") : "") + (reflow ? "\nالفقرات: " + arNum(tst.joined) + " سطرًا وُصل (منها " + arNum(tst.fragments) + " كلمة أو كلمتان في سطر)، " + arNum(tst.stray) + " مبعثرًا، " + arNum(tst.punct) + " علامة ترقيم منفصلة، " + arNum(tst.symbols) + " رمزًا." : "")
                     + (footSplit ? "\nالحواشي المتداخلة: " + arNum(notes) + " كتلة." : "") + (qc != null ? "\nالآيات: " + arNum(qs[0]) + " وُجدت، " + arNum(qs[2]) + " بلا قوسين، وستتغير " + arNum(qs[1]) + "." : qOn ? "\nنص المصحف غير موجود في هذه النسخة." : "");
             runOnUiThread(() -> {
                 setBusy(null);
                 spellSample.clear(); spellSample.addAll(spl);
                 cleanPreview.clear(); cleanPreview.addAll(ch);
+                cleanOcrToc = fToc;
                 cleanSamples.clear(); cleanSamples.addAll(samples);
                 cleanSummary = ch.isEmpty() ? "الكتاب نظيف بهذه الخيارات: لا شيء يتغير." : "سيتغير " + ch.size() + " صفحة، ويُحذف نحو " + rm + " حرفًا زائدًا." + (st > 0 ? "\nتصحيحات إملائية: " + arNum(st) + " — راجع العينة ثم «تطبيق» لتصحيح الكتاب كله." : "") + (rep != null && !rep.isEmpty() ? "\nرؤوس مكررة وُجدت: " + rep.size() : "") + extra;
                 refreshKeepingScroll();

@@ -33,7 +33,7 @@ public final class Importer {
 
     public interface Progress { void step(String what); }
 
-    public static final String[] EXTENSIONS = {"bok", "mdb", "epub", "docx", "html", "htm", "xhtml", "txt", "md", "zip"};
+    public static final String[] EXTENSIONS = {"bok", "mdb", "epub", "docx", "html", "htm", "xhtml", "txt", "md", "zip", "json"};
 
     /** يتعرف على الصيغة من الاسم ثم من أول بايتات الملف. */
     public static String detect(String name, File f) throws IOException {
@@ -53,6 +53,7 @@ public final class Importer {
         if (ext.equals("bok") || ext.equals("mdb")) return "bok";
         if (ext.equals("html") || ext.equals("htm") || ext.equals("xhtml")) return "html";
         if (ext.equals("txt") || ext.equals("md") || ext.equals("text")) return "txt";
+        if (ext.equals("json") || n > 0 && (h[0] == '[' || h[0] == '{' || n > 3 && (h[0] & 0xFF) == 0xEF && h[3] == '[')) return "ocrjson";
         String head = new String(h, 0, Math.max(0, n), StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
         if (head.contains("<html") || head.contains("<!doctype") || head.contains("<?xml") || head.contains("<body")) return "html";
         if (ext.equals("pdf") || head.startsWith("%pdf")) return "pdf";
@@ -70,6 +71,7 @@ public final class Importer {
             case "docx": try (ZipFile z = new ZipFile(f)) { out.add(fromDocx(z, base)); } break;
             case "html": out.add(fromHtml(decode(readAll(f)), base)); break;
             case "txt": out.add(fromTxt(decode(readAll(f)), base, name.toLowerCase(Locale.ROOT).endsWith(".md"))); break;
+            case "ocrjson": out.add(fromOcrJson(decode(readAll(f)), base, pr)); break;
             case "zip": out.addAll(fromZip(f, pr)); break;
             case "rar": out.addAll(fromRar(f, pr)); break;
             case "pdf": throw new IOException("ملفات PDF غير مدعومة في هذا الإصدار");
@@ -77,10 +79,95 @@ public final class Importer {
         }
         for (Book b : out) {
             if (b.source.isEmpty()) b.source = name;
+            // كتاب محوَّل من صور (أرقام صفحات منفردة في أطراف الصفحات): يُصلح آليًا
+            if (ocrAuto && !"ocrjson".equals(fmt) && b.toc.isEmpty() && OcrFix.looksOcr(b)) {
+                if (pr != null) pr.step("إصلاح نص محوَّل من صور (" + b.pages.size() + " صفحة)…");
+                OcrFix.applyToBook(b, new OcrFix.Options(), null);
+                b.ocrFixed = true;
+                b.toc.addAll(OcrFix.autoTocBook(b));
+                if (!b.toc.isEmpty()) b.tocKind = "auto";
+            }
             if (pr != null) pr.step("تنظيم الصفحات والفهرس (" + b.pages.size() + " صفحة)…");
             finish(b);
         }
         return out;
+    }
+
+    /** يُصلح الكتب المحوّلة من صور آليًا عند الاستيراد (يُضبط من الإعدادات) */
+    public static volatile boolean ocrAuto = true;
+
+    /** ملف JSON من «الأدوات العربية» (بيانات الصفحات): [{"page":1,"content":"…"}, …] — كل عنصر صفحة */
+    public static Book fromOcrJson(String text, String base, Progress pr) throws IOException {
+        Book b = new Book();
+        b.format = "json";
+        b.title = base;
+        List<String[]> pages = new ArrayList<>();
+        int i = 0, n = text.length();
+        String curPage = null, curContent = null;
+        while (i < n) {
+            char c = text.charAt(i);
+            if (c == '"') {
+                int[] end = new int[1];
+                String key = jsonString(text, i, end);
+                i = end[0];
+                while (i < n && Character.isWhitespace(text.charAt(i))) i++;
+                if (i < n && text.charAt(i) == ':') {
+                    i++;
+                    while (i < n && Character.isWhitespace(text.charAt(i))) i++;
+                    if (i < n && text.charAt(i) == '"') {
+                        String val = jsonString(text, i, end);
+                        i = end[0];
+                        if (key.equals("content") || key.equals("text")) curContent = val;
+                        else if (key.equals("page")) curPage = val;
+                    } else {
+                        int st = i;
+                        while (i < n && ",}] \n\r\t".indexOf(text.charAt(i)) < 0) i++;
+                        if (key.equals("page")) curPage = text.substring(st, i);
+                    }
+                }
+                continue;
+            }
+            if (c == '}') {
+                if (curContent != null) pages.add(new String[]{curPage == null ? "" : curPage, curContent});
+                curPage = null; curContent = null;
+            }
+            i++;
+        }
+        if (pages.isEmpty()) throw new IOException("ملف JSON بلا صفحات (المتوقع ملف «بيانات الصفحات» من الأدوات العربية)");
+        for (String[] p : pages) b.addPage("", "", p[1], "");
+        if (pr != null) pr.step("إصلاح نص محوَّل من صور (" + b.pages.size() + " صفحة)…");
+        OcrFix.applyToBook(b, new OcrFix.Options(), null);
+        b.ocrFixed = true;
+        b.toc.addAll(OcrFix.autoTocBook(b));
+        b.tocKind = "auto";
+        b.info = "حُوّل من صور (الأدوات العربية) وأُصلح آليًا: أرقام الصفحات، والكلمات القافزة، والفقرات، والفهرس.";
+        return b;
+    }
+
+    private static String jsonString(String t, int start, int[] end) {
+        StringBuilder sb = new StringBuilder();
+        int i = start + 1, n = t.length();
+        while (i < n) {
+            char c = t.charAt(i);
+            if (c == '"') { i++; break; }
+            if (c == '\\' && i + 1 < n) {
+                char e = t.charAt(i + 1);
+                switch (e) {
+                    case 'n': sb.append('\n'); i += 2; continue;
+                    case 't': sb.append('\t'); i += 2; continue;
+                    case 'r': i += 2; continue;
+                    case 'b': case 'f': i += 2; continue;
+                    case 'u':
+                        if (i + 5 < n) { try { sb.append((char) Integer.parseInt(t.substring(i + 2, i + 6), 16)); } catch (NumberFormatException ignored) { } i += 6; continue; }
+                        i += 2; continue;
+                    default: sb.append(e); i += 2; continue;
+                }
+            }
+            sb.append(c);
+            i++;
+        }
+        end[0] = i;
+        return sb.toString();
     }
 
     /** ملف rar (كتب مستودع الشاملة القديمة): يُفك ثم يُستورد ما فيه */

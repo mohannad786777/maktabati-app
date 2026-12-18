@@ -159,6 +159,31 @@ try:
     check(bool(ab), "arabi tools imported: %s" % ab[:1])
     cats = api("cats")
     check(any("أدوات العربية" in c["name"] for c in cats), "arabi tools category created")
+    # كتاب محوَّل من صور بصيغة JSON (بيانات الصفحات): كلمات قافزة وأرقام صفحات وأسطر مكسورة
+    import json as _json
+    para = "والعلم نور يهدي به الله عز وجل من يشاء من عباده، ومن طلبه لوجه الله عز وجل بلغ مراده بإذن الله عز وجل. "
+    pages = [{"page": 1, "content": "1\nالجزء الأول:\nمقدمات في العلم\n" + para * 3 + "\n1"}]
+    pages.append({"page": 2, "content": "2\nالمحور الأول:\nفضل العلم\n" + para * 2 + "\nومن ترك العلم انقطع عن\nعز وجل، وخسر خسرانا مبينا.\nالله\n2"})
+    pages.append({"page": 3, "content": "3\nالمحور الثاني\nآداب طالب العلم وأخلاقه\nينبغي لطالب العلم أن يكون صادقا في طلبه، مخلصا\nفي نيته، متواضعا لمعلمه، حريصا على وقته،\nلا يضيعه في ما لا ينفعه.\n6\n" + para * 2 + "\n3"})
+    for i in range(4, 9):
+        pages.append({"page": i, "content": "%d\n" % i + para * 3 + "\n%d" % i})
+    open("/tmp/arabi/كتاب محول من صور.json", "w").write(_json.dumps(pages, ensure_ascii=False))
+    os.utime("/tmp/arabi/كتاب محول من صور.json", (time.time() - 60, time.time() - 60))
+    api("x/arabi/set", {"dir": "/tmp/arabi", "watch": False})
+    api("x/arabi/scan", {})
+    wj = wait_jobs(60)
+    ob = [b for j in wj for it in j["items"] for b in it.get("books", []) if "محول من صور" in b["title"]]
+    check(bool(ob), "ocr json imported: %s" % ob[:1])
+    if ob:
+        obk = api("book?id=%d" % ob[0]["id"])
+        tt = [t[2] for t in obk["tocList"]]
+        print("ocr json toc:", tt)
+        check(any("المحور الأول: فضل العلم" in t for t in tt) and any("المحور الثاني: آداب طالب العلم" in t for t in tt), "ocr json toc built from headings")
+        p2 = api("page?book=%d&pno=1" % ob[0]["id"])["body"]
+        print("ocr json page 2:", p2[-160:])
+        check("انقطع عن الله عز وجل" in p2 and not p2.strip().endswith("2"), "ocr json: jumping word returned to its place, page numbers removed")
+        p3 = api("page?book=%d&pno=2" % ob[0]["id"])["body"]
+        check("صادقا في طلبه، مخلصا في نيته، متواضعا لمعلمه" in p3 and "\n6\n" not in p3, "ocr json: broken lines joined into a paragraph, stray digits removed")
 except Exception as e:
     import traceback; traceback.print_exc()
     check(False, "2026.12.18 features: %s" % e)

@@ -533,7 +533,7 @@ final class DeskApi {
     }
 
     // ------------------------------------------------------------------ الاستيراد
-    static final String[] IMPORTABLE = {"bok", "mdb", "epub", "docx", "html", "htm", "xhtml", "txt", "md", "zip", "rar", "pdf"};
+    static final String[] IMPORTABLE = {"bok", "mdb", "epub", "docx", "html", "htm", "xhtml", "txt", "md", "zip", "rar", "pdf", "json"};
 
     static boolean importable(String name) {
         String l = name.toLowerCase(Locale.ROOT);

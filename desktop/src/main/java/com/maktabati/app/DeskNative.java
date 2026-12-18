@@ -58,7 +58,7 @@ final class DeskNative {
         return onEdt(o -> {
             FileDialog d = new FileDialog(o, "اختر كتبًا: bok، EPUB، Word، HTML، TXT، zip، rar، PDF", FileDialog.LOAD);
             d.setMultipleMode(true);
-            d.setFile("*.bok;*.epub;*.docx;*.html;*.htm;*.txt;*.md;*.zip;*.rar;*.pdf;*.mdb");
+            d.setFile("*.bok;*.epub;*.docx;*.json;*.html;*.htm;*.txt;*.md;*.zip;*.rar;*.pdf;*.mdb");
             d.setVisible(true);
             return Arrays.asList(d.getFiles());
         });

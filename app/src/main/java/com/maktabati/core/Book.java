@@ -8,6 +8,8 @@ public class Book {
     public String title = "", author = "", info = "", format = "", source = "";
     /** original = فهرس الكتاب نفسه، auto = فهرس ولّده البرنامج */
     public String tocKind = "original";
+    /** أُصلح آليًا على أنه محوَّل من صور (OcrFix) عند الاستيراد */
+    public boolean ocrFixed;
     public final List<Page> pages = new ArrayList<>();
     public final List<Toc> toc = new ArrayList<>();
     public final List<String> notes = new ArrayList<>(); // ملاحظات الاستيراد (تحذيرات)

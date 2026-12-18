@@ -96,6 +96,11 @@ public final class TocDetector {
             }
         }
         normalize(lay.toc); normalize(kw.toc); normalize(num.toc);
+        // عناوين الكتب الحديثة والمحوَّلة: الجزء، المحور، الصفة، القاعدة… والعنوان الذي تحت «المحور الأول»
+        List<String> bodies = new ArrayList<>();
+        for (int i = 0; i < n; i++) bodies.add(src.body(i));
+        List<Book.Toc> ot = OcrFix.autoToc(bodies);
+        if (!ot.isEmpty()) { Candidate oc = new Candidate("headings", "عناوين الأجزاء والمحاور", "الجزء، المحور، الباب، الفصل، القاعدة، الصفة… مع العنوان الذي تحتها"); oc.toc.addAll(ot); out.add(oc); }
         // الهيئة وحدها تكثر من الاقتراحات إذا لم يكن في الكتاب عناوين حقيقية: نُبقيها إن كانت معقولة
         if (!lay.toc.isEmpty() && lay.toc.size() <= Math.max(8, n * 2)) out.add(lay);
         if (!kw.toc.isEmpty()) out.add(kw);

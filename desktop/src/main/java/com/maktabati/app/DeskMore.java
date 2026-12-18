@@ -9,6 +9,7 @@ import com.maktabati.core.Importer;
 import com.maktabati.core.Speller;
 import com.maktabati.core.QuranCheck;
 import com.maktabati.core.QuranFix;
+import com.maktabati.core.OcrFix;
 import com.maktabati.core.TextFix;
 import com.maktabati.core.TtsText;
 import com.sun.net.httpserver.HttpExchange;
@@ -339,10 +340,26 @@ final class DeskMore {
         int changed = 0, broken = 0;
         JSONArray sample = new JSONArray();
         List<Object[]> todo = new ArrayList<>();
+        // كتاب محوَّل من صور: أرقام الصفحات، والأسطر التائهة، والكلمات القافزة، والفقرات — على الكتاب كله لأن النموذج يتعلم من نصه
+        OcrFix.Stats os = null;
+        List<String> ocrBodies = null;
+        List<Book.Toc> ocrToc = null;
+        JSONObject ops1 = ops;
+        if (ops.optBoolean("ocr")) {
+            os = new OcrFix.Stats();
+            OcrFix.Options oo = new OcrFix.Options();
+            oo.dropUnplaced = ops.optBoolean("ocrDrop");
+            List<String> bodies = new ArrayList<>();
+            for (Book.Page p : pages) bodies.add(p.body == null ? "" : p.body);
+            ocrBodies = new ArrayList<>();
+            OcrFix.fixAll(bodies, oo, os, ocrBodies);
+            if (ops.optBoolean("ocrToc", true)) ocrToc = OcrFix.autoToc(ocrBodies);
+            ops1 = new JSONObject(ops.toString()).put("reflow", false).put("stray", false).put("punct", false);
+        }
         for (int i = 0; i < pages.size(); i++) {
             Book.Page p = pages.get(i);
             if (TextFix.broken(p.body)) broken++;
-            String[] bf = fixOne(p.body, p.foot, ops, rep, sp, st, qs, notes);
+            String[] bf = fixOne(ocrBodies != null ? ocrBodies.get(i) : p.body, p.foot, ops1, rep, sp, st, qs, notes);
             if (!bf[0].equals(p.body == null ? "" : p.body) || !bf[1].equals(p.foot == null ? "" : p.foot)) {
                 changed++;
                 todo.add(new Object[]{i, bf[0], bf[1]});
@@ -352,10 +369,13 @@ final class DeskMore {
             }
         }
         JSONObject o = DeskApi.ok().put("pages", pages.size()).put("changed", changed).put("notes", notes[0]).put("broken", broken).put("sample", sample).put("stats", statsJson(st, qs, notes[0]));
+        if (os != null) o.getJSONObject("stats").put("ocrPageNums", os.pageNums).put("ocrNoise", os.noise).put("ocrPlaced", os.placed).put("ocrDropped", os.dropped).put("ocrJoined", os.joined).put("ocrToc", ocrToc == null ? 0 : ocrToc.size());
+        if (ocrToc != null && !ocrToc.isEmpty()) { JSONArray tt = new JSONArray(); for (int k = 0; k < Math.min(60, ocrToc.size()); k++) { Book.Toc t = ocrToc.get(k); tt.put(new JSONObject().put("t", t.title).put("l", t.level).put("p", t.page + 1)); } o.put("toc", tt); }
         if (sp != null) { JSONArray sc = new JSONArray(); int n = 0; for (Map.Entry<String, Integer> e : sp.changes.entrySet()) { if (n++ >= 40) break; sc.put(e.getKey() + " (" + e.getValue() + ")"); } o.put("spell", sc).put("spellCount", sp.changes.size()); }
-        if (apply && (changed > 0 || ops.optBoolean("ai"))) {
+        if (apply && (changed > 0 || ops.optBoolean("ai") || ocrToc != null && !ocrToc.isEmpty())) {
             saveUndo(id, pages);
             for (Object[] t : todo) Desk.db.savePage(id, (Integer) t[0], (String) t[1], (String) t[2]);
+            if (ocrToc != null && !ocrToc.isEmpty()) Desk.db.replaceToc(id, ocrToc, "auto");
             o.put("applied", true);
             if (ops.optBoolean("ai")) o.put("job", aiReflowJob(id, r.title, ops.optInt("aiMax", 300)));
         }
@@ -452,7 +472,7 @@ final class DeskMore {
     // ================================================================== أدوات العربية: مجلد مراقب يُستورد منه إلى قسم خاص بالإصلاحات المختارة
     static final String ARABI_CAT = "محوّل بأدوات العربية — للمراجعة";
     static File arabiDir() { String d = Desk.prefs.getString("arabi_dir", ""); return d.isEmpty() ? new File(System.getProperty("user.home"), "Downloads") : new File(d); }
-    static JSONObject arabiOps() { try { return new JSONObject(Desk.prefs.getString("arabi_ops", "")); } catch (Exception e) { return new JSONObject().put("clean", true).put("reflow", true).put("stray", true).put("punct", true).put("foot", "move").put("toc", true).put("quran", new JSONObject().put("on", false)); } }
+    static JSONObject arabiOps() { try { return new JSONObject(Desk.prefs.getString("arabi_ops", "")); } catch (Exception e) { return new JSONObject().put("clean", true).put("reflow", true).put("stray", true).put("punct", true).put("ocr", true).put("foot", "move").put("toc", true).put("quran", new JSONObject().put("on", false)); } }
     static JSONObject arabiStatus() {
         File d = arabiDir();
         JSONArray news = new JSONArray();
@@ -495,7 +515,7 @@ final class DeskMore {
         long since = Desk.prefs.getLong("arabi_since", 0);
         for (File f : fs) {
             String n = f.getName().toLowerCase(Locale.ROOT);
-            if (!f.isFile() || !(n.endsWith(".docx") || n.endsWith(".txt") || n.endsWith(".epub") || n.endsWith(".html"))) continue;
+            if (!f.isFile() || !(n.endsWith(".docx") || n.endsWith(".json") || n.endsWith(".txt") || n.endsWith(".epub") || n.endsWith(".html"))) continue;
             if (!pat.isEmpty() && !f.getName().contains(pat)) continue;
             if (f.lastModified() < since || seen.contains(seenKey(f))) continue;
             if (System.currentTimeMillis() - f.lastModified() < 4000) continue; // ما زال يُكتب
@@ -533,7 +553,15 @@ final class DeskMore {
         for (Book.Page p : bk.pages) bodies.add(p.body);
         java.util.Set<String> rep = ops.optBoolean("headers") ? Cleaner.repeatedEdges(bodies) : null;
         TextFix.Stats st = new TextFix.Stats(); int[] qs = new int[5], notes = new int[1];
-        for (Book.Page p : bk.pages) { String[] r = fixOne(p.body, p.foot, ops, rep, null, st, qs, notes); p.body = r[0]; p.foot = r[1]; }
+        JSONObject ops1 = ops;
+        boolean ocr = bk.ocrFixed || ops.optBoolean("ocr", true) && OcrFix.looksOcr(bk);
+        if (ocr && !bk.ocrFixed) {
+            OcrFix.Options oo = new OcrFix.Options(); oo.dropUnplaced = ops.optBoolean("ocrDrop");
+            OcrFix.applyToBook(bk, oo, null);
+            if (bk.toc.isEmpty() || "auto".equals(bk.tocKind)) { List<Book.Toc> t = OcrFix.autoTocBook(bk); if (!t.isEmpty()) { bk.toc.clear(); bk.toc.addAll(t); } }
+        }
+        if (ocr) ops1 = new JSONObject(ops.toString()).put("reflow", false).put("stray", false).put("punct", false);
+        for (Book.Page p : bk.pages) { String[] r = fixOne(p.body, p.foot, ops1, rep, null, st, qs, notes); p.body = r[0]; p.foot = r[1]; }
         if (ops.optBoolean("toc") && (bk.toc.isEmpty() || ops.optBoolean("tocForce"))) { bk.toc.clear(); Importer.autoToc(bk); }
         bk.info = (bk.info == null || bk.info.isEmpty() ? "" : bk.info + "\n") + "أُصلح عند الاستيراد: " + st.joined + " سطرًا وُصل، " + st.stray + " حرفًا مبعثرًا، " + notes[0] + " كتلة حاشية، " + qs[0] + " آية.";
     }
