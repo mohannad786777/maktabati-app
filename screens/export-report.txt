@@ -1,0 +1,11 @@
+BOK OK «zz check» pages 1->1 toc 2->2 size 24706KB title=«zz check»
+    text SAME foot SAME
+BOK OK «بحث وورد تجريبي» pages 3->3 toc 3->3 size 24706KB title=«بحث وورد تجريبي»
+    text SAME foot SAME
+BOK OK «تفريغ ملصوق للتجربة» pages 3->3 toc 1->1 size 24706KB title=«تفريغ ملصوق للتجربة»
+    text SAME foot SAME
+BOK OK «رياض الجنة بتخريج أصول السنة» pages 279->279 toc 207->207 size 24706KB title=«رياض الجنة بتخريج أصول السنة»
+    text SAME foot SAME
+COMBINED OK books=4 pages 286->286 parts=4 toc=217 title=«مجموعة تجريبية»
+DOCX size 3KB reimport pages=1 toc=3
+EPUB size 2KB reimport pages=1 toc=2
