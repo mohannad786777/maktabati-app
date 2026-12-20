@@ -567,6 +567,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Mock AI for the researcher test
+        run: nohup python3 desktop/test/mock_ai.py 47900 /tmp/mock_ai.log > /tmp/mock_ai.out 2>&1 &
+
       - name: Run on Android ${{ matrix.api }} (Samsung S24 Ultra-like screen)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -601,6 +604,9 @@ jobs:
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'saf'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-14-safahat.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'aj3'" ; sleep 20 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-15-aljam3.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'ytcap'" ; sleep 15 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-16-webview.png
+            adb shell am start -S -W -n com.maktabati.app/.ResearchActivity ; sleep 10 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-20-research-home.png
+            adb shell am start -S -W -n com.maktabati.app/.ResearchActivity --es demo_ai http://10.0.2.2:47900/v1 --es task hadith --es demo_q "'طلب العلم فريضة على كل مسلم'" ; sleep 60 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-21-research-done.png
+            adb shell am start -W -a android.intent.action.PROCESS_TEXT -t text/plain -n com.maktabati.app/.ResearchActivity --es android.intent.extra.PROCESS_TEXT "'قال مالك: كل يؤخذ من قوله ويرد إلا صاحب هذا القبر'" ; sleep 6 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-22-research-highlight.png
             adb shell settings put system font_scale 1.3 ; adb shell wm size 1080x2340 ; adb shell wm density 450 ; sleep 4
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'home'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-17-home-bigfont.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'read,2,1'" ; sleep 8 ; adb exec-out screencap -p > screens/a${{ matrix.api }}-18-read-bigfont.png
@@ -672,7 +678,7 @@ jobs:
           get claude/maktabati-desktop-shots screens-desktop
           mkdir -p art/windows-build/screens/win
           git fetch -q --depth 1 origin claude/maktabati-windows-build && git archive FETCH_HEAD | tar -x -C art/windows-build/screens/win --wildcards '*.png' || true
-          for a in art/screens-a34 art/screens-a35; do if [ -d $a/screens ]; then cp $a/screens/* $a/; fi; done
+          for a in art/screens-a34 art/screens-a35; do if [ -d $a/screens ]; then cp $a/screens/*.* $a/ 2>/dev/null || true; fi; done
           ls -R art | head -80
       - name: Save screenshots and APK to the branch
         run: |

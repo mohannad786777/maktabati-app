@@ -150,7 +150,7 @@ function drawFeed() {
   S.turns.forEach(t => drawTurn(t, false));
 }
 function welcome() {
-  const d = el(`<div class="col welcome"><div class="logo" style="width:64px;height:64px;font-size:40px;margin:auto;border-radius:18px">ح</div>
+  const d = el(`<div class="col welcome"><div class="logo" style="width:64px;height:64px;font-size:40px;margin:auto;border-radius:18px"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5h6v14Z"/><path d="M6.5 8h1.5M6.5 11h1.5"/><circle cx="16" cy="11.5" r="4"/><path d="m19 14.5 2.5 2.5"/></svg></div>
     <h1>الباحث المحقِّق</h1>
     <p>اسأل أو الصق نصًّا، فيبحث الذكاء الاصطناعي في المكتبات المربوطة، ويقرأ الصفحات، ثم يجيبك من الكتب بالنصوص والروابط. اختر المهمة:</p>
     <div class="tcards"></div>
@@ -297,7 +297,7 @@ function drawHist() {
   const grp = h => h.pin ? "📌 المثبّتة" : h.folder ? "📁 " + h.folder : h.updated >= today ? "اليوم" : h.updated >= today - day ? "أمس" : h.updated >= now - 7 * day ? "هذا الأسبوع" : h.updated >= now - 30 * day ? "هذا الشهر" : "أقدم";
   const groups = {};
   list.forEach(h => (groups[grp(h)] = groups[grp(h)] || []).push(h));
-  const order = Object.keys(groups).sort((a, b) => (b.startsWith("📌") - a.startsWith("📌")) || (b.startsWith("📁") - a.startsWith("📁")));
+  const order = Object.keys(groups).sort((a, b) => (b.startsWith("📌") - a.startsWith("📌")) || (a.startsWith("📁") - b.startsWith("📁")));
   order.forEach(g => {
     box.appendChild(el(`<div class="hg">${esc(g)}</div>`));
     groups[g].forEach(h => {

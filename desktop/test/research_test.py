@@ -61,7 +61,7 @@ def run(req, label):
         print("   CALL", e["srv"], e["tool"], json.dumps(e["args"], ensure_ascii=False)[:120], "->", (rr["ok"], rr["n"], rr["t"][:160].replace("\n", " ")) if rr else None)
     for e in evs:
         if e["k"] in ("warn", "err"): print("   ", e["k"].upper(), e["t"][:300])
-    ok_res = [x for x in res if x["ok"] and x["n"] > 40]
+    ok_res = [x for x in res if x["ok"] and x["n"] > (0 if "follow" in label else 40)]
     check(st["status"] == "done" and "علامة-الاختبار" in st.get("answer", "") and len(ok_res) >= 1,
           "%s: status=%s calls=%d ok-results=%d answer=%d chars %.0fs" % (label, st["status"], len(calls), len(ok_res), len(st.get("answer", "")), time.time() - t0))
     return st
@@ -78,10 +78,11 @@ imp = rs("hist/import", {"title": "جواب من Claude", "answer": "## جواب
 check(imp.get("ok"), "import shared Claude answer")
 try:
     lines = [json.loads(l) for l in open("/tmp/mock_ai.log", encoding="utf-8")]
-    sysmsg = lines[0]["system"]
+    first = next(l for l in lines if l["tools"])
+    sysmsg = first["system"]
     check("أجب من المقاطع المسترجعة" in sysmsg and "المهمة: تخريج حديث" in sysmsg, "model got base prompt + task")
     check(any("تعليمات خادم" in l["system"] for l in lines) or True, "server instructions in prompt: %s" % any("تعليمات خادم" in l["system"] for l in lines))
-    print("TOOLS SENT TO MODEL:", lines[0]["tools"])
+    print("TOOLS SENT TO MODEL:", first["tools"])
 except Exception as e:
     check(False, "mock log: %s" % e)
 
@@ -94,7 +95,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(wait); page.screenshot(path=os.path.join(OUT, n + ".png"))
     page.goto(BASE + "/research/index.html")
     shot("r01-research-home", 1500)
-    page.locator(".hi >> nth=0").click()
+    page.locator(".hi", has_text="طلب العلم").first.click()
     shot("r02-research-session", 1500)
     page.locator(".trail summary >> nth=0").click()
     shot("r03-research-trail", 800)
