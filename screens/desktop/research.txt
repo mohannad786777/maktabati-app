@@ -1,0 +1,21 @@
+OK   config loads: 15 providers, 6 servers, 7 tasks
+OK   qaf listed, off by default
+OK   providers have key pages
+OK   server shamela: 15 tools [shamela_search_library, search, fetch, shamela_verify_quote, shamela_search, shamela_find, shamela_read, shamela_get_details] instr=2057 chars 0.6s
+OK   server turath: 5 tools [discover_turath, search_turath, get_book, get_page, get_author] instr=0 chars 1.0s
+OK   server aljam3: 7 tools [search, list_books, get_book, get_page, list_authors, list_categories, list_libraries] instr=369 chars 0.7s
+OK   server islamic: 7 tools [search, fetch, get_quran_verses, list_quran_translations, get_quran_audio, get_hadith, browse_hadith_categories] instr=1808 chars 1.4s
+OK   server local: 2 tools [search_my_books, read_my_book_page] instr=0 chars 0.0s
+OK   config saved with mock AI
+OK   ai/test answers
+OK   full prompt has task + question (2643 chars)
+OK   research run: status=done calls=4 ok-results=3 answer=1107 chars 5s
+OK   follow-up in same session: status=done calls=1 ok-results=1 answer=113 chars 1s
+OK   history has 1 sessions
+OK   session has 2 turns
+OK   import shared Claude answer
+OK   model got base prompt + task
+OK   server instructions in prompt: True
+OK   highlight shows «تحقيق» button
+
+ERRORS: NONE
