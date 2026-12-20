@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 public final class Desk {
     private Desk() { }
 
-    static final String VERSION = "2026.12.18.1";
+    static final String VERSION = "2026.12.20.1";
     static final int PORT = 47813;
 
     static File dataDir;
@@ -52,6 +52,12 @@ public final class Desk {
         if (!serverOnly && ping(PORT)) { openWindow("http://127.0.0.1:" + PORT + "/"); return; }
         prefs = new Prefs(new File(dataDir, "settings.json"));
         db = new DeskDb(new File(dataDir, "library.db"));
+        Researcher.init(prefs, dataDir, new Researcher.Lib() {
+            public java.util.List<long[]> search(String fts, int limit) { return db.search(fts, null, limit); }
+            public String[] pageById(long id) { Object[] p = db.pageById(id); return p == null ? null : new String[]{(String) p[2], (String) p[3], (String) p[4], (String) p[5]}; }
+            public String[] book(long id) { DeskDb.BookRow b = db.book(id); return b == null ? null : new String[]{b.title == null ? "" : b.title, b.author == null ? "" : b.author}; }
+            public String[] page(long book, int pno) { com.maktabati.core.Book.Page p = db.page(book, pno); return p == null ? null : new String[]{p.body, p.foot, p.part, p.page}; }
+        });
         HttpServer srv;
         try { srv = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 64); }
         catch (Exception e) { srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 64); }

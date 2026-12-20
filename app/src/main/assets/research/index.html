@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>الباحث المحقِّق</title>
+<link rel="stylesheet" href="research.css">
+</head>
+<body>
+<div id="app">
+  <aside id="hist">
+    <div class="hh">
+      <b>البحوث</b>
+      <button class="ib" id="hNew" title="بحث جديد">＋</button>
+      <button class="ib" id="hClose" title="إخفاء الفهرس">⟩</button>
+    </div>
+    <input id="hq" class="in" placeholder="ابحث في بحوثك…">
+    <div id="hlist"></div>
+  </aside>
+  <main id="main">
+    <header id="bar">
+      <button class="ib" id="bHist" title="فهرس البحوث">☰</button>
+      <div class="ttl"><span class="logo">ح</span><b>الباحث المحقِّق</b></div>
+      <div class="grow"></div>
+      <button class="chipbtn" id="bModel" title="الذكاء الاصطناعي"></button>
+      <button class="ib" id="bSmall" title="تصغير الخط">ا−</button>
+      <button class="ib" id="bBig" title="تكبير الخط">ا＋</button>
+      <button class="ib" id="bFocus" title="وضع التركيز: إخفاء كل شيء إلا النص">⛶</button>
+      <button class="ib" id="bSet" title="الإعدادات">⚙</button>
+    </header>
+    <div id="feed"></div>
+    <div id="composer">
+      <div class="crow scroll" id="cTasks"></div>
+      <div class="crow scroll" id="cLibs"></div>
+      <div class="cbox">
+        <textarea id="q" rows="2" placeholder="اكتب سؤالك، أو الصق نصًّا تريد تحقيقه…"></textarea>
+      </div>
+      <div class="crow">
+        <div class="seg" id="cLen" title="طول الجواب"><span data-v="0">موجز</span><span data-v="1">متوسط</span><span data-v="2">مطوّل</span></div>
+        <div class="seg" id="cDepth" title="عمق البحث"><span data-v="0">سريع</span><span data-v="1">متوسط</span><span data-v="2">عميق</span></div>
+        <div class="grow"></div>
+        <button class="btn" id="bClaude" title="يجهّز الأمر كاملًا ويفتح Claude باشتراكك وخوادمك المربوطة فيه">افتح في Claude</button>
+        <button class="btn pri" id="bGo">ابحث ◂</button>
+      </div>
+    </div>
+  </main>
+</div>
+<div id="set" class="drawer hidden">
+  <div class="sh"><b>إعدادات الباحث</b><div class="grow"></div><button class="ib" id="sClose">✕</button></div>
+  <div class="sbody"><nav id="snav"></nav><section id="spane"></section></div>
+</div>
+<div id="dlg" class="hidden"><div class="dbox" id="dbox"></div></div>
+<div id="toast"></div>
+<script src="research.js"></script>
+</body>
+</html>

@@ -182,6 +182,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Mock AI for the researcher test
+        run: nohup python3 desktop/test/mock_ai.py 47900 /tmp/mock_ai.log > /tmp/mock_ai.out 2>&1 &
+
       - name: Run on Android 10 emulator (Huawei-like)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -346,6 +349,13 @@ jobs:
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsx,سيد قطب,القصة في القرآن'" ; sleep 90 ; adb exec-out screencap -p > screens/88-golden-own-content.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'gsbatch,ابن رشد,3'" ; sleep 150 ; adb exec-out screencap -p > screens/86-golden-batch.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'trbatch,ابن رجب,2'" ; sleep 90 ; adb exec-out screencap -p > screens/87-turath-batch.png
+            adb shell am start -S -W -n com.maktabati.app/.ResearchActivity ; sleep 10 ; adb exec-out screencap -p > screens/89-research-home.png
+            adb shell am start -S -W -n com.maktabati.app/.ResearchActivity --es demo_ai http://10.0.2.2:47900/v1 --es task hadith --es demo_q "'طلب العلم فريضة على كل مسلم'" ; sleep 25 ; adb exec-out screencap -p > screens/90a-research-running.png
+            sleep 50 ; adb exec-out screencap -p > screens/90b-research-done.png
+            adb shell input swipe 540 900 540 1600 300 ; sleep 2 ; adb exec-out screencap -p > screens/90c-research-top.png
+            adb shell am start -W -a android.intent.action.PROCESS_TEXT -t text/plain -n com.maktabati.app/.ResearchActivity --es android.intent.extra.PROCESS_TEXT "'قال مالك: كل يؤخذ من قوله ويرد إلا صاحب هذا القبر'" ; sleep 6 ; adb exec-out screencap -p > screens/91-research-highlight.png
+            adb shell input keyevent 4 ; sleep 2
+            adb shell am start -W -a android.intent.action.SEND -t text/plain -n com.maktabati.app/.ResearchActivity --es android.intent.extra.TEXT "'## جواب من Claude\nالحديث ضعيف'" ; sleep 6 ; adb exec-out screencap -p > screens/92-research-share-save.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'settings2'" ; sleep 6 ; adb exec-out screencap -p > screens/97a-theme-branches.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'themes,modern'" ; sleep 8 ; adb exec-out screencap -p > screens/97b-theme-modern-open.png
             adb shell am start -S -W -n com.maktabati.app/.MainActivity --es demo "'sources'" ; sleep 6 ; adb exec-out screencap -p > screens/98-sources.png
@@ -363,6 +373,7 @@ jobs:
             echo "===== CRASHES =====" ; grep -n -A45 "FATAL EXCEPTION" logcat.txt || echo "NO CRASH FOUND"
             echo "===== DEMO ERRORS =====" ; grep -n "demo:" logcat.txt | tail -20 || true
             echo "===== NETWORK LOG =====" ; grep -a -A6 "W Maktabati" logcat.txt | head -80 || true
+            echo "===== MOCK AI (android) =====" ; head -c 2500 /tmp/mock_ai.log || echo "no mock requests"
 
       - name: Push screens to a CI branch
         if: always()
@@ -403,8 +414,11 @@ jobs:
           pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
           mkdir -p /tmp/mdata screens/desktop
           java -Dfile.encoding=UTF-8 -cp "desktop/build/stage/*" com.maktabati.app.Desk --server --data /tmp/mdata > server.log 2>&1 &
+          python3 desktop/test/mock_ai.py 47900 /tmp/mock_ai.log > /tmp/mock_ai.out 2>&1 &
           for i in $(seq 1 60); do curl -s http://127.0.0.1:47813/api/ping && break; sleep 1; done
           python desktop/test/ui_test.py screens/desktop || true
+          python desktop/test/research_test.py screens/desktop || true
+          cat screens/desktop/research.txt || true
           echo "===== SERVER LOG =====" ; tail -60 server.log
           cat screens/desktop/result.txt
       - name: Upload desktop screens
@@ -450,14 +464,14 @@ jobs:
           gradle -p desktop stage -q
           $mods = "java.base,java.desktop,java.sql,java.net.http,jdk.httpserver,java.logging,java.naming,jdk.crypto.ec,jdk.crypto.cryptoki,java.management,jdk.unsupported,java.xml,jdk.charsets,jdk.localedata,jdk.zipfs"
           jpackage --type app-image --name MaktabatiShamela --input desktop/build/stage --main-jar maktabati.jar --main-class com.maktabati.app.Desk `
-            --icon desktop/maktabati.ico --app-version 26.12.18 --vendor "Maktabati" --description "Maktabati Shamela library" `
+            --icon desktop/maktabati.ico --app-version 26.12.20 --vendor "Maktabati" --description "Maktabati Shamela library" `
             --java-options "-Dfile.encoding=UTF-8" --java-options "-Xmx2g" --java-options "-Dsun.stdout.encoding=UTF-8" `
             --add-modules $mods --jlink-options "--strip-debug --no-man-pages --no-header-files --compress=2" --dest out
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item desktop/windows/README.txt out/MaktabatiShamela/ -ErrorAction SilentlyContinue
           Compress-Archive -Path out/MaktabatiShamela -DestinationPath out/MaktabatiShamela-Windows.zip -Force
           Get-Item out/MaktabatiShamela-Windows.zip | Format-List Name,Length
-          jpackage --type exe --name MaktabatiShamela --app-image out/MaktabatiShamela --app-version 26.12.18 --vendor "Maktabati" `
+          jpackage --type exe --name MaktabatiShamela --app-image out/MaktabatiShamela --app-version 26.12.20 --vendor "Maktabati" `
             --win-shortcut --win-menu --win-menu-group "Maktabati" --win-dir-chooser --win-per-user-install --win-upgrade-uuid 6f1d0a2e-4b7c-4f8e-9a51-3c2d1e0f9b77 --dest out
           Get-ChildItem out | Format-Table Name,Length
       - name: Smoke test the packaged program on Windows

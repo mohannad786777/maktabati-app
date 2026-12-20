@@ -343,3 +343,9 @@ body.th-contrast { --bg:#ffffff; --bg2:#f0f0f0; --card:#ffffff; --ink:#000000; -
 .fxstat b { font-size: 20px; color: var(--accent); }
 .fxstat span { font-size: 12.5px; color: var(--muted); }
 .ib.on { background: var(--accent); color: var(--on-accent, #fff); }
+
+/* الباحث المحقِّق */
+.rsframe { border: 0; width: 100%; height: 100%; display: block; }
+#rsSel { position: fixed; z-index: 60; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 99px; padding: 7px 14px;
+  background: var(--accent); color: var(--on-accent); font-weight: bold; box-shadow: 0 6px 18px rgba(0,0,0,.25); cursor: pointer; animation: rsIn .12s ease-out; }
+@keyframes rsIn { from { opacity: 0; transform: translateY(6px); } }

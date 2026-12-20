@@ -67,6 +67,27 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- «الباحث المحقِّق»: التظليل في أي تطبيق ← «تحقيق في مكتبتي»، ومشاركة جواب Claude ← «حفظ في بحوث مكتبتي» -->
+        <activity
+            android:name=".ResearchActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.maktabati.research"
+            android:label="الباحث المحقِّق"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter android:label="تحقيق في مكتبتي">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="حفظ في بحوث مكتبتي">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- أدوات arabi.tools في عملية مستقلة: لا يتعلق البرنامج مهما ثقلت الصفحة -->
         <activity
             android:name=".ToolsActivity"

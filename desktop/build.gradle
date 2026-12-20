@@ -2,7 +2,7 @@
 plugins { id 'application' }
 
 group = 'com.maktabati'
-version = '2026.12.18.1'
+version = '2026.12.20.1'
 
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 
@@ -21,7 +21,7 @@ sourceSets {
         java {
             srcDirs = ['src/main/java', '../app/src/main/java']
             include 'android/**', 'com/maktabati/core/**', 'com/maktabati/app/Mcp.java', 'com/maktabati/app/Tahqiq.java',
-                    'com/maktabati/app/Ai.java', 'com/maktabati/app/Desk*.java', 'com/maktabati/app/Prefs.java', 'com/maktabati/app/Ocr.java'
+                    'com/maktabati/app/Ai.java', 'com/maktabati/app/Researcher.java', 'com/maktabati/app/Desk*.java', 'com/maktabati/app/Prefs.java', 'com/maktabati/app/Ocr.java'
         }
         resources {
             srcDirs = ['src/main/resources']
@@ -35,12 +35,17 @@ tasks.register('copyFonts', Copy) {
     from('../app/src/main/assets/fonts') { include '*.ttf' }
     into layout.buildDirectory.dir("generated-res/web/fonts")
 }
+// واجهة «الباحث المحقِّق» نفسها التي في أندرويد
+tasks.register('copyResearch', Copy) {
+    from('../app/src/main/assets/research')
+    into layout.buildDirectory.dir("generated-res/web/research")
+}
 tasks.register('copyQuran', Copy) {
     from('../app/src/main/assets') { include 'quran-simple.txt' }
     into layout.buildDirectory.dir("generated-res")
 }
 sourceSets.main.resources.srcDir layout.buildDirectory.dir("generated-res")
-processResources.dependsOn copyFonts, copyQuran
+processResources.dependsOn copyFonts, copyQuran, copyResearch
 
 application {
     mainClass = 'com.maktabati.app.Desk'

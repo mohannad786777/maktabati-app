@@ -1193,6 +1193,7 @@ public class MainActivity extends AppCompatActivity {
                 {"search", "البحث الخارجي", "الشاملة، تراث، الجامع، الأرشيف"},
                 {"speaker", "الاستماع", "مقالات ونقول بأساليب الإلقاء"},
                 {"verify", "التحقيق", "تحقيق النقول عبر الخوادم"},
+                {"research", "الباحث المحقِّق", "بحث وتحقيق بالذكاء الاصطناعي في المكتبات"},
                 {"grid", "الأدوات", "الأدوات العربية والروابط والاستيراد"},
                 {"folder", "ترتيب الأقسام", lib.cats().size() + " قسمًا"}};
         // ترتيب المربعات وإخفاؤها وأعمدتها وشكلها من «العرض والمقاسات»
@@ -1237,6 +1238,7 @@ public class MainActivity extends AppCompatActivity {
             case "search": navigate(new Screen(EXT)); break;
             case "speaker": openListen(null); break;
             case "verify": navigate(new Screen(TAHQIQ)); break;
+            case "research": openResearch(null, null); break;
             default: {
                 List<String> l = new ArrayList<>();
                 List<Runnable> a = new ArrayList<>();
@@ -8567,6 +8569,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // ======================================================================
+    /** «الباحث المحقِّق»: واجهة الويب نفسها التي في ويندوز */
+    private void openResearch(String text, String task) {
+        Intent i = new Intent(this, ResearchActivity.class);
+        if (text != null) i.putExtra("text", text);
+        if (task != null) i.putExtra("task", task);
+        startActivity(i);
+    }
+
     // التحقيق في النقول: الشاملة ثم تراث ثم الجامع ثم غيرها، والذكاء الاصطناعي اختياري
     // ======================================================================
     private String tqText = "";
@@ -8599,6 +8609,9 @@ public class MainActivity extends AppCompatActivity {
         hd.setLineSpacing(dp(3), 1f);
         hero.addView(hd, withTop(matchWrap(), 4));
         contentContainer.addView(hero, withBottom(matchWrap(), 12));
+        TextView rsb = button("🧠 الباحث المحقِّق: بحث وتحقيق بالذكاء الاصطناعي في المكتبات", accent, accent, onAccent, 12, 14.5f);
+        rsb.setOnClickListener(v -> openResearch(tqText.trim().isEmpty() ? null : tqText, null));
+        contentContainer.addView(rsb, withBottom(matchWrap(), 12));
 
         EditText in = bigInput("الصق النص هنا…", tqText, 8);
         in.addTextChangedListener(new android.text.TextWatcher() {
@@ -12114,13 +12127,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    static final String[] HOME_KEYS = {"clock", "books", "file", "play", "sources", "search", "speaker", "verify", "grid", "folder"};
-    static final String[] HOME_NAMES = {"متابعة القراءة", "كتبي", "مقالاتي", "التفريغات", "مصادر الكتب", "البحث الخارجي", "الاستماع", "التحقيق", "الأدوات", "ترتيب الأقسام"};
+    static final String[] HOME_KEYS = {"clock", "research", "books", "file", "play", "sources", "search", "speaker", "verify", "grid", "folder"};
+    static final String[] HOME_NAMES = {"متابعة القراءة", "الباحث المحقِّق", "كتبي", "مقالاتي", "التفريغات", "مصادر الكتب", "البحث الخارجي", "الاستماع", "التحقيق", "الأدوات", "ترتيب الأقسام"};
 
     private List<String> homeOrder() {
         List<String> l = new ArrayList<>();
         for (String k : prefs.getString("home_order", "").split(",")) if (!k.isEmpty() && java.util.Arrays.asList(HOME_KEYS).contains(k) && !l.contains(k)) l.add(k);
-        for (String k : HOME_KEYS) if (!l.contains(k)) l.add(k);
+        for (int i = 0; i < HOME_KEYS.length; i++) if (!l.contains(HOME_KEYS[i])) l.add(Math.min(i, l.size()), HOME_KEYS[i]);
         return l;
     }
 

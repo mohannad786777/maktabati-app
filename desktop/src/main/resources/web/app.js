@@ -31,6 +31,7 @@ const IC = {
   books: '<path d="M4 19V5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-2Z"/><path d="M9 3h3v18H9"/><path d="m14 4 3-1 4 17-3 1Z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   sources: '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+  research: '<path d="M4 19V5h6v14Z"/><path d="M6.5 8h1.5M6.5 11h1.5"/><circle cx="16" cy="12" r="4"/><path d="m19 15 2.5 2.5"/>',
   verify: '<path d="M9 12l2 2 4-4"/><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6Z"/>',
   ai: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.5"/>',
   mark: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
@@ -189,7 +190,7 @@ async function loadUserFonts() {
 // ------------------------------------------------------------------ التبويبات
 // الأقسام (الرئيسية، المكتبة، البحث، المصادر، التحقيق…) تشترك في بطاقة واحدة يحلّ كل قسم فيها محل الذي قبله؛
 // والبطاقات للكتب (وما يُفتح منها) فقط، مع التثبيت وسقف يغلق الأقدم غير المثبت
-const DOC_KINDS = new Set(["book", "pdfview", "xpage"]);
+const DOC_KINDS = new Set(["book", "pdfview", "xpage", "research"]);
 const Tabs = {
   list: [], cur: null, seq: 1, clock: 1,
   isDoc(t) { return DOC_KINDS.has(t.kind) || (t.kind === "search" && pref("keepResults", false) && t.key !== "search"); },
@@ -278,14 +279,14 @@ const Tabs = {
 
 // ------------------------------------------------------------------ الشريط الجانبي
 const NAV = [["home", "الرئيسية", openHome], ["library", "المكتبة", () => openLibrary()], ["search", "البحث المفصّل", () => openSearch()], ["xsearch", "البحث الخارجي", () => openXSearch()],
-  ["sources", "مصادر الكتب", () => openSources()], ["tahqiq", "التحقيق", () => openTahqiq()], ["ai", "اسأل مكتبتك", () => openAsk()],
+  ["sources", "مصادر الكتب", () => openSources()], ["research", "الباحث المحقِّق", () => openResearch()], ["tahqiq", "التحقيق", () => openTahqiq()], ["ai", "اسأل مكتبتك", () => openAsk()],
   ["mark", "العلامات والتعليقات", () => openMarks()], ["pdf", "ملفات PDF", () => openPdfs()], ["jobs", "سجل الاستيراد", () => openJobs()],
   ["settings", "الإعدادات", () => openSettings()]];
 function drawSide() {
   const s = $("#side"); s.innerHTML = "";
   NAV.forEach(([k, label, fn], i) => {
     if (i === 4) s.appendChild(el(`<div class="nh">الأدوات</div>`));
-    if (i === 10) s.appendChild(el(`<div class="sp"></div>`));
+    if (k === "settings") s.appendChild(el(`<div class="sp"></div>`));
     const icon = { library: "books", tahqiq: "verify", sources: "sources", xsearch: "search" }[k] || k;
     const d = el(`<div class="ni" data-k="${k}" title="${esc(label)}">${ic(icon)}<span class="nl">${esc(label)}</span></div>`);
     d.onclick = fn; s.appendChild(d);
@@ -839,3 +840,37 @@ window.addEventListener("hashchange", () => {
   else if (pref("restore", true)) (pref("session", []) || []).slice(0, 12).forEach(s => { if (s && s.book) { const t = openBook(s.book, s.pno, null, null, true); if (s.pin && t && !t.pinned) Tabs.pin(t); } });
   watchJobs();
 })();
+
+
+// ------------------------------------------------------------------ الباحث المحقِّق (الواجهة نفسها التي في أندرويد)
+function openResearch(text, task) {
+  let fresh = false;
+  const t = Tabs.open("research", "research", "الباحث المحقِّق", t => {
+    fresh = true;
+    t.view.style.overflow = "hidden";
+    const h = text ? "#q=" + encodeURIComponent(text) + (task ? "&task=" + encodeURIComponent(task) : "") : "";
+    t.frame = el(`<iframe class="rsframe" src="/research/index.html${h}" title="الباحث المحقِّق"></iframe>`);
+    t.view.appendChild(t.frame);
+  }, {});
+  if (!fresh && text && t.frame) t.frame.contentWindow.postMessage({ mkr: 1, text, task: task || "" }, "*");
+  return t;
+}
+// التظليل في أي مكان ← زر «تحقيق»
+document.addEventListener("mouseup", e => {
+  if (e.target.closest && e.target.closest("#rsSel")) return;
+  setTimeout(() => {
+    const old = $("#rsSel"); if (old) old.remove();
+    if (e.target.closest && e.target.closest("input,textarea,[contenteditable],#modal")) return;
+    const sel = getSelection(), txt = String(sel).trim();
+    if (txt.length < 3 || !sel.rangeCount) return;
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const b = el(`<button id="rsSel" title="تحقيق النص المظلَّل في «الباحث المحقِّق»">${ic("research", 16)} تحقيق</button>`);
+    b.style.top = Math.max(6, r.top - 42) + "px";
+    b.style.left = Math.max(6, Math.min(innerWidth - 110, r.left + r.width / 2 - 45)) + "px";
+    b.onmousedown = ev => ev.preventDefault();
+    b.onclick = () => { b.remove(); openResearch(txt); };
+    document.body.appendChild(b);
+  }, 10);
+});
+document.addEventListener("keydown", () => { const b = $("#rsSel"); if (b) b.remove(); });

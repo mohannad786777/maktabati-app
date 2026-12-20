@@ -243,6 +243,7 @@ final class DeskApi {
                 case "ai/ollama": Desk.json(ex, ollama()); return;
                 case "quran/check": Desk.json(ex, quranCheck(Desk.body(ex).optString("text"))); return;
                 default:
+                    if (p.startsWith("rs/")) { Desk.json(ex, Researcher.handle(p.substring(3), Desk.body(ex))); return; }
                     if (DeskMore.handle(ex, p, q)) return;
                     Desk.send(ex, 404, "text/plain", ("no api " + p).getBytes());
             }
