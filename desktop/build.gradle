@@ -21,7 +21,7 @@ sourceSets {
         java {
             srcDirs = ['src/main/java', '../app/src/main/java']
             include 'android/**', 'com/maktabati/core/**', 'com/maktabati/app/Mcp.java', 'com/maktabati/app/Tahqiq.java',
-                    'com/maktabati/app/Ai.java', 'com/maktabati/app/Researcher.java', 'com/maktabati/app/Desk*.java', 'com/maktabati/app/Prefs.java', 'com/maktabati/app/Ocr.java'
+                    'com/maktabati/app/Ai.java', 'com/maktabati/app/Researcher.java', 'com/maktabati/app/Desk*.java', 'com/maktabati/app/McpStdio.java', 'com/maktabati/app/Prefs.java', 'com/maktabati/app/Ocr.java'
         }
         resources {
             srcDirs = ['src/main/resources']
