@@ -7,6 +7,7 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&a
 const el = h => { const d = document.createElement("div"); d.innerHTML = h.trim(); return d.firstElementChild; };
 const AND = !!window.MKAndroid;
 const MOCK = /[?&]mock=1/.test(location.search);
+const DESK = !AND; // نسخة ويندوز: فيها ربط «Claude للحاسوب»
 
 // ------------------------------------------------------------------ الجسر
 const CB = {}; let cbn = 0;
@@ -96,6 +97,11 @@ q.addEventListener("input", () => { q.style.height = "auto"; q.style.height = Ma
 q.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } });
 $("#bGo").onclick = () => S.run ? stop() : go();
 $("#bClaude").onclick = () => openClaude(q.value.trim());
+if (DESK) {
+  const bd = el(`<button class="btn" id="bDesk" title="أرسل النص إلى Claude للحاسوب، ثم اكتب له: حقّق — فيحفظ الجواب هنا">🖥 Claude للحاسوب</button>`);
+  $("#bClaude").before(bd);
+  bd.onclick = () => sendToClaude(q.value.trim(), S.task);
+}
 
 function request(question, task) {
   return { question, task: task || S.task, servers: [...S.libs], session: S.sid, opts: { len: S.len, depth: S.depth } };
@@ -358,6 +364,7 @@ $("#bModel").onclick = () => openSettings("ai");
 // ------------------------------------------------------------------ الإعدادات
 const NAV = [["ai", "🧠", "الذكاء الاصطناعي"], ["libs", "📚", "المكتبات (الخوادم)"], ["base", "📝", "الأمر الأساسي"], ["tasks", "🗂", "المهام وأوامرها"],
   ["opts", "⚖️", "التقييد والطول"], ["preview", "👁", "معاينة الأمر الكامل"], ["view", "🎨", "الخط والعرض"], ["hl", "🖍", "التظليل والتحقيق"], ["help", "❔", "كيف يعمل"]];
+if (DESK) NAV.splice(NAV.length - 1, 0, ["bridge", "🖥", "ربط Claude للحاسوب"]);
 let SP = "ai";
 function openSettings(p) {
   SP = p || SP;
@@ -365,7 +372,7 @@ function openSettings(p) {
   const nav = $("#snav"); nav.innerHTML = "";
   NAV.forEach(([k, i, n]) => { const d = el(`<div class="ni${k === SP ? " on" : ""}"><span>${i}</span>${esc(n)}</div>`); d.onclick = () => openSettings(k); nav.appendChild(d); });
   const p2 = $("#spane"); p2.innerHTML = ""; p2.scrollTop = 0;
-  ({ ai: setAi, libs: setLibs, base: setBase, tasks: setTasks, opts: setOpts, preview: setPreview, view: setView, hl: setHl, help: setHelp })[SP](p2);
+  ({ ai: setAi, libs: setLibs, base: setBase, tasks: setTasks, opts: setOpts, preview: setPreview, view: setView, hl: setHl, help: setHelp, bridge: setBridge })[SP](p2);
 }
 $("#sClose").onclick = () => { $("#set").classList.add("hidden"); saveCfg(true); drawComposer(); applyView(); if (!S.turns.length) drawFeed(); };
 
@@ -557,23 +564,96 @@ function setHelp(p) {
 }
 
 // ------------------------------------------------------------------ النص الوارد (من التظليل)
-function incoming(text, task, save) {
+function incoming(text, task, save, src) {
   text = String(text || "").trim(); if (!text) return;
   if (save) return saveShared(text);
   const h = S.cfg.hl;
   if (task) { S.task = task; drawComposer(); q.value = text; return go(); }
   if (!h.ask) { S.task = h.task; drawComposer(); q.value = text; return go(); }
   S.sid = ""; S.turns = []; drawFeed();
-  const d = dialog(`<h3>تحقيق النص المظلَّل</h3><div class="qprev">${esc(text)}</div><div class="tcards"></div>
+  const where = () => (DESK && h.where === "claude") ? "claude" : "here";
+  const d = dialog(`<h3>تحقيق النص المظلَّل</h3><div class="qprev">${esc(text)}</div>
+    ${DESK ? `<div class="row" style="margin-top:10px"><span class="muted small">أين يجري التحقيق؟</span><div class="seg" id="iw"><span data-v="here">هنا في مكتبتي</span><span data-v="claude">🖥 Claude للحاسوب (باشتراكك)</span></div></div>` : ""}
+    <div class="tcards"></div>
     <div class="acts2"><button class="btn" id="ie">ضعه في مربع الكتابة فقط</button><button class="btn" id="ic">افتح في Claude</button></div>`);
   S.cfg.tasks.forEach(t => {
     const c = el(`<div class="tcard"><div class="e">${esc(t.icon)}</div><b>${esc(t.name)}</b></div>`);
-    c.onclick = () => { closeDialog(); S.task = t.id; drawComposer(); q.value = text; go(); };
+    c.onclick = () => { closeDialog(); if (where() === "claude") return sendToClaude(text, t.id, src); S.task = t.id; drawComposer(); q.value = text; go(); };
     $(".tcards", d).appendChild(c);
   });
+  if (DESK) { const dw = () => $$("#iw span", d).forEach(x => { x.classList.toggle("on", x.dataset.v === where()); x.onclick = () => { h.where = x.dataset.v; saveCfg(); dw(); }; }); dw(); }
   $("#ie", d).onclick = () => { closeDialog(); q.value = text; q.dispatchEvent(new Event("input")); q.focus(); };
   $("#ic", d).onclick = () => { closeDialog(); openClaude(text, h.task); };
 }
+// ------------------------------------------------------------------ Claude للحاسوب (ويندوز)
+async function sendToClaude(text, task, src) {
+  text = (text || "").trim();
+  if (!text) return toast("اكتب السؤال أو الصق النص أولًا");
+  try { await call("pending/set", Object.assign(request(text, task || S.task), { src: src || "" })); } catch (e) { return toast(e.message); }
+  await copyText("حقّق");
+  let st = null; try { st = await call("bridge/status"); } catch (e) { }
+  const d = dialog(`<h3>🖥 أُرسل إلى Claude للحاسوب</h3><div class="qprev">${esc(text.slice(0, 600))}${text.length > 600 ? "…" : ""}</div>
+    <p style="line-height:2">افتح <b>Claude للحاسوب</b> واكتب له: <b style="font-size:20px">حقّق</b> <span class="muted small">(منسوخة، الصقها بـ Ctrl+V)</span><br>
+    فيأخذ النص والمهمة «${esc(taskOf(task || S.task).name)}» وأوامرها من هنا، ويبحث بخوادمه، ثم يحفظ الجواب هنا ويظهر لك تلقائيًا.</p>
+    ${st && !st.linked ? `<p class="out bad">لم يُربط Claude للحاسوب بمكتبتي بعد: اضغط «اربط الآن» مرة واحدة، ثم أغلق Claude وافتحه.</p>` : ""}
+    <div class="acts2">${st && !st.linked ? `<button class="btn pri" id="bl">اربط الآن</button>` : ""}<button class="btn" id="bo">افتح Claude</button><button class="btn" id="bx">تم</button></div>`);
+  $("#bx", d).onclick = closeDialog;
+  $("#bo", d).onclick = () => { openUrl("claude://"); closeDialog(); };
+  const bl = $("#bl", d); if (bl) bl.onclick = () => { closeDialog(); openSettings("bridge"); };
+}
+let lastSaved = null;
+async function pollSaved() {
+  if (MOCK || AND) return;
+  try {
+    const r = await call("pending/state");
+    if (lastSaved !== null && r.savedId && r.savedId !== lastSaved) {
+      await refreshHist();
+      if (!S.run) openSession(r.savedId);
+      toast("✓ وصل جواب Claude وحُفظ في فهرس البحوث", 4000);
+    }
+    lastSaved = r.savedId || "";
+  } catch (e) { }
+  setTimeout(pollSaved, document.hidden ? 15000 : 5000);
+}
+async function setBridge(p) {
+  p.appendChild(el(`<div><h2>ربط Claude للحاسوب</h2><p class="help">يجعل برنامج <b>Claude للحاسوب</b> (Claude Desktop، باشتراكك في claude.ai، بلا مفتاح) متصلًا بمكتبتي.
+    بعده: تظلّل نصًّا ← «تحقيق» ← تختار «🖥 Claude للحاسوب» والمهمة ← تكتب في Claude: <b>حقّق</b> ← فيأخذ النص وأوامرك من هنا، ويبحث بخوادمه (الشاملة، قاف، تراث…)، ويحفظ الجواب هنا تلقائيًا.</p></div>`));
+  const c = el(`<div class="card">يُفحص…</div>`); p.appendChild(c);
+  let st;
+  try { st = await call("bridge/status"); } catch (e) { c.textContent = e.message; return; }
+  c.innerHTML = `<div class="row" style="margin:0"><b style="font-size:17px">${st.linked ? "✓ مربوط" : "✗ غير مربوط بعد"}</b><div class="grow"></div>
+      <button class="btn pri" id="bi">${st.linked ? "أعد الربط" : "اربط الآن"}</button>${st.linked ? `<button class="btn" id="br">أزل الربط</button>` : ""}</div>
+    <div class="muted small" style="margin-top:6px">${st.claude ? "وُجد Claude للحاسوب على هذا الجهاز." : "لم أجد Claude للحاسوب بعد: نزّله من claude.ai/download وسجّل بحسابك، ثم اضغط «اربط الآن»."}</div>
+    <div class="o"></div>`;
+  const o = $(".o", c);
+  const inst = async remove => {
+    try {
+      const r = await call("bridge/install", { remove });
+      o.className = "o out ok";
+      o.textContent = (remove ? "أُزيل الربط من:\n" : "✓ رُبط في:\n") + r.written.join("\n") + "\n\nالآن أغلق Claude للحاسوب تمامًا (من أيقونته بجانب الساعة ← Quit) ثم افتحه، فتظهر أدوات «maktabati» عنده.";
+      setTimeout(() => openSettings("bridge"), 6000);
+    } catch (e) { o.className = "o out bad"; o.textContent = "✗ " + e.message; }
+  };
+  $("#bi", c).onclick = () => inst(false);
+  const br = $("#br", c); if (br) br.onclick = () => inst(true);
+  p.appendChild(el(`<div class="card" style="line-height:2"><b>الخطوات (مرة واحدة)</b><br>
+    ١. نزّل Claude للحاسوب من claude.ai/download وسجّل بحسابك (اشتراكك نفسه).<br>
+    ٢. اضغط «اربط الآن» أعلاه.<br>
+    ٣. أغلق Claude تمامًا (أيقونته بجانب الساعة ← Quit) ثم افتحه.<br>
+    ٤. جرّب: ظلّل نصًّا في كتاب ← «تحقيق» ← «🖥 Claude للحاسوب» ← اختر المهمة ← اكتب في Claude: <b>حقّق</b>.<br>
+    <span class="muted small">مكتبتي يجب أن تكون مفتوحة؛ وإن كانت مغلقة يفتحها Claude بنفسه.</span></div>`));
+  const det = el(`<details class="card"><summary style="cursor:pointer"><b>للمتقدمين: الإعداد يدويًا</b></summary><p class="help">أضف هذا إلى ملف claude_desktop_config.json داخل "mcpServers":</p><div class="out" dir="ltr" style="text-align:left"></div>
+    <p class="help">ملفات الإعداد على هذا الجهاز:</p><div class="out" dir="ltr" style="text-align:left"></div></details>`);
+  $$(".out", det)[0].textContent = JSON.stringify({ maktabati: st.server }, null, 2);
+  $$(".out", det)[1].textContent = st.configs.map(x => (x.linked ? "✓ " : x.exists ? "• " : "○ ") + x.path).join("\n") || "—";
+  p.appendChild(det);
+  if (st.pending) {
+    const pc = el(`<div class="card"><b>آخر نص أُرسل إلى Claude</b> <span class="tag">${st.pending.status === "done" ? "حُفظ جوابه" : "ينتظر «حقّق»"}</span><div class="qprev" style="margin-top:6px;font-family:var(--read);white-space:pre-wrap"></div></div>`);
+    $(".qprev", pc).textContent = (st.pending.taskName || "") + ": " + (st.pending.text || "").slice(0, 500);
+    p.appendChild(pc);
+  }
+}
+
 // جواب من Claude أُرسل بالمشاركة: يُحفظ في الفهرس
 function saveShared(text) {
   const d = dialog(`<h3>حفظ في بحوث مكتبتي</h3><div class="qprev">${esc(text.slice(0, 1500))}${text.length > 1500 ? "…" : ""}</div>
@@ -600,12 +680,12 @@ window.MKR = { incoming, back };
 async function boot() {
   try { await load(); } catch (e) { document.body.innerHTML = `<div style="padding:30px;font-size:18px">تعذّر التحميل: ${esc(e.message)}</div>`; return; }
   if (S.cfg.view.hist === false || innerWidth <= 820) $("#hist").classList.add("off");
-  drawComposer(); drawFeed(); refreshHist();
+  drawComposer(); drawFeed(); refreshHist(); pollSaved();
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("q")) incoming(h.get("q"), h.get("task") || "", h.get("save") === "1");
+  if (h.get("q")) incoming(h.get("q"), h.get("task") || "", h.get("save") === "1", h.get("src") || "");
   if (AND && MKAndroid.pending) { const pd = MKAndroid.pending(); if (pd) { const o = JSON.parse(pd); incoming(o.text, o.task, o.save); } }
 }
-addEventListener("message", e => { if (e.data && e.data.mkr) incoming(e.data.text, e.data.task, e.data.save); });
+addEventListener("message", e => { if (e.data && e.data.mkr) incoming(e.data.text, e.data.task, e.data.save, e.data.src); });
 
 // ------------------------------------------------------------------ وضع التجربة (بلا خادم)
 const Mock = {

@@ -14,8 +14,8 @@ android {
         manifestPlaceholders = [appLabel: lite ? "كتب الدجال الكبيطي" : "مكتبتي الشاملة"]
         minSdk 23
         targetSdk 34
-        versionCode 33
-        versionName "2026.12.20.1"
+        versionCode 34
+        versionName "2026.12.20.2"
     }
 
     // مفتاح توقيع ثابت: كل تحديث يُثبَّت فوق السابق دون أن تضيع المكتبة

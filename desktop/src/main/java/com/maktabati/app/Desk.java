@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 public final class Desk {
     private Desk() { }
 
-    static final String VERSION = "2026.12.20.1";
+    static final String VERSION = "2026.12.20.2";
     static final int PORT = 47813;
 
     static File dataDir;

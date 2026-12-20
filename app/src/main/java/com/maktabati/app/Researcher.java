@@ -814,6 +814,19 @@ final class Researcher {
         run.session = s;
     }
 
+    /** جواب جاء من خارج البرنامج (Claude) يُحفظ في فهرس البحوث */
+    static synchronized String importAnswer(String title, String q, String task, String taskName, String answer, String folder) throws Exception {
+        String id = Long.toString(System.currentTimeMillis(), 36);
+        title = title == null || title.trim().isEmpty() ? (q == null ? "" : q) : title.trim();
+        title = title.replaceAll("\\s+", " ");
+        JSONObject s = new JSONObject().put("id", id).put("created", System.currentTimeMillis()).put("updated", System.currentTimeMillis())
+                .put("title", title.length() > 70 ? title.substring(0, 70) + "…" : title).put("task", task).put("folder", folder)
+                .put("turns", new JSONArray().put(new JSONObject().put("q", q == null || q.isEmpty() ? title : q).put("task", task).put("taskName", taskName)
+                        .put("answer", answer).put("status", "done").put("at", System.currentTimeMillis()).put("trail", new JSONArray())));
+        write(s);
+        return id;
+    }
+
     static JSONArray history() throws Exception {
         List<JSONObject> l = new ArrayList<>();
         File[] fs = dir == null ? null : dir.listFiles((d, n) -> n.endsWith(".json"));
@@ -879,16 +892,8 @@ final class Researcher {
             case "stop": { Run r = RUNS.get(b.getLong("id")); if (r != null) r.stop = true; return ok(); }
             case "hist": return ok().put("list", history());
             case "hist/get": { JSONObject s = load(b.getString("id")); if (s == null) throw new Exception("لم يوجد"); return ok().put("s", s); }
-            case "hist/import": { // جواب من Claude أُرسل بالمشاركة
-                String id = Long.toString(System.currentTimeMillis(), 36);
-                String title = b.optString("title").trim();
-                JSONObject s = new JSONObject().put("id", id).put("created", System.currentTimeMillis()).put("updated", System.currentTimeMillis())
-                        .put("title", title.length() > 70 ? title.substring(0, 70) + "…" : title).put("task", "general").put("folder", "من Claude")
-                        .put("turns", new JSONArray().put(new JSONObject().put("q", title).put("task", "general").put("taskName", "من Claude")
-                                .put("answer", b.optString("answer")).put("status", "done").put("at", System.currentTimeMillis()).put("trail", new JSONArray())));
-                write(s);
-                return ok().put("id", id);
-            }
+            case "hist/import": // جواب من Claude أُرسل بالمشاركة
+                return ok().put("id", importAnswer(b.optString("title"), b.optString("title"), "general", "من Claude", b.optString("answer"), "من Claude"));
             case "hist/del": { file(b.getString("id")).delete(); return ok(); }
             case "hist/update": {
                 JSONObject s = load(b.getString("id"));

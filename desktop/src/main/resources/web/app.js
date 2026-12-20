@@ -843,16 +843,16 @@ window.addEventListener("hashchange", () => {
 
 
 // ------------------------------------------------------------------ الباحث المحقِّق (الواجهة نفسها التي في أندرويد)
-function openResearch(text, task) {
+function openResearch(text, task, src) {
   let fresh = false;
   const t = Tabs.open("research", "research", "الباحث المحقِّق", t => {
     fresh = true;
     t.view.style.overflow = "hidden";
-    const h = text ? "#q=" + encodeURIComponent(text) + (task ? "&task=" + encodeURIComponent(task) : "") : "";
+    const h = text ? "#q=" + encodeURIComponent(text) + (task ? "&task=" + encodeURIComponent(task) : "") + (src ? "&src=" + encodeURIComponent(src) : "") : "";
     t.frame = el(`<iframe class="rsframe" src="/research/index.html${h}" title="الباحث المحقِّق"></iframe>`);
     t.view.appendChild(t.frame);
   }, {});
-  if (!fresh && text && t.frame) t.frame.contentWindow.postMessage({ mkr: 1, text, task: task || "" }, "*");
+  if (!fresh && text && t.frame) t.frame.contentWindow.postMessage({ mkr: 1, text, task: task || "", src: src || "" }, "*");
   return t;
 }
 // التظليل في أي مكان ← زر «تحقيق»
@@ -869,7 +869,8 @@ document.addEventListener("mouseup", e => {
     b.style.top = Math.max(6, r.top - 42) + "px";
     b.style.left = Math.max(6, Math.min(innerWidth - 110, r.left + r.width / 2 - 45)) + "px";
     b.onmousedown = ev => ev.preventDefault();
-    b.onclick = () => { b.remove(); openResearch(txt); };
+    const src = Tabs.cur && Tabs.cur.kind !== "research" ? (Tabs.cur.title || "") : "";
+    b.onclick = () => { b.remove(); openResearch(txt, "", src); };
     document.body.appendChild(b);
   }, 10);
 });

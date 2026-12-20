@@ -86,6 +86,40 @@ try:
 except Exception as e:
     check(False, "mock log: %s" % e)
 
+# ---------------------------------------------------------------- ربط Claude للحاسوب (MCP)
+import subprocess, glob
+try:
+    home = "/tmp/clhome"; os.makedirs(home + "/Claude", exist_ok=True)
+    json.dump({"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}, open(home + "/Claude/claude_desktop_config.json", "w"))
+    ins = rs("bridge/install", {"base": home})
+    conf = json.load(open(home + "/Claude/claude_desktop_config.json"))
+    check(ins.get("ok") and "maktabati" in conf["mcpServers"] and "other" in conf["mcpServers"] and conf.get("theme") == "dark",
+          "bridge install merges Claude config: %s" % json.dumps(conf["mcpServers"]["maktabati"], ensure_ascii=False)[:300])
+    cp = ":".join(glob.glob("desktop/build/stage/*.jar"))
+    def stdio(msgs):
+        inp = "\n".join(json.dumps(m, ensure_ascii=False) for m in msgs) + "\n"
+        r = subprocess.run(["java", "-Dfile.encoding=UTF-8", "-cp", cp, "com.maktabati.app.McpStdio"], input=inp.encode(), capture_output=True, timeout=120)
+        return [json.loads(l) for l in r.stdout.decode("utf-8").splitlines() if l.strip()]
+    out = stdio([{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
+                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                 {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "maktabati_search", "arguments": {"query": "العلم"}}}])
+    check(len(out) == 3 and "حقّق" in out[0]["result"]["instructions"] and len(out[1]["result"]["tools"]) == 5,
+          "stdio bridge: %d replies, tools=%s" % (len(out), [t["name"] for t in out[1]["result"]["tools"]] if len(out) > 1 else "?"))
+    if len(out) > 2: print("   SEARCH VIA BRIDGE:", out[2]["result"]["content"][0]["text"][:300].replace("\n", " "))
+    ps = rs("pending/set", {"question": "إنما الأعمال بالنيات", "task": "hadith", "servers": ["shamela"], "src": "كتاب تجريبي"})
+    check(ps.get("ok"), "pending set from Maktabati")
+    out = stdio([{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "maktabati_pending", "arguments": {}}},
+                 {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "maktabati_save", "arguments": {"answer": "## الخلاصة\nرواه البخاري ومسلم. علامة-الجسر", "title": "إنما الأعمال بالنيات"}}}])
+    pend = out[0]["result"]["content"][0]["text"] if out else ""
+    check("إنما الأعمال بالنيات" in pend and "خرّجه" in pend and "كتاب تجريبي" in pend, "Claude gets pending text + task prompt (%d chars)" % len(pend))
+    print("   PENDING TEXT:", pend[:400].replace("\n", " | "))
+    st = rs("pending/state")
+    h = rs("hist").get("list", [])
+    check(st.get("savedId") and any(x["id"] == st["savedId"] and x.get("folder") == "Claude للحاسوب" for x in h), "Claude answer saved into Maktabati history")
+except Exception as e:
+    check(False, "bridge test: %r" % e)
+
 # ---------------------------------------------------------------- الواجهة
 with sync_playwright() as p:
     br = p.chromium.launch()
@@ -118,6 +152,15 @@ with sync_playwright() as p:
     shot("r12-run-done", 1200)
     page.set_viewport_size({"width": 420, "height": 860})
     shot("r13-narrow", 1200)
+    page.set_viewport_size({"width": 1360, "height": 860})
+    page.fill("#q", "قال الشافعي: رأيي صواب يحتمل الخطأ")
+    page.click("#bDesk")
+    shot("r16-send-to-claude-desktop", 1500)
+    page.click("#bx")
+    page.click("#bSet")
+    page.locator("#snav .ni", has_text="ربط Claude").click()
+    shot("r17-bridge-settings", 1500)
+    page.click("#sClose")
     # التظليل في البرنامج الرئيسي ← «تحقيق»
     page.set_viewport_size({"width": 1360, "height": 860})
     page.goto(BASE + "/")

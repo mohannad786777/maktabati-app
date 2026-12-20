@@ -243,6 +243,7 @@ final class DeskApi {
                 case "ai/ollama": Desk.json(ex, ollama()); return;
                 case "quran/check": Desk.json(ex, quranCheck(Desk.body(ex).optString("text"))); return;
                 default:
+                    if (DeskMcp.handle(ex, p)) return;
                     if (p.startsWith("rs/")) { Desk.json(ex, Researcher.handle(p.substring(3), Desk.body(ex))); return; }
                     if (DeskMore.handle(ex, p, q)) return;
                     Desk.send(ex, 404, "text/plain", ("no api " + p).getBytes());
@@ -881,7 +882,7 @@ final class DeskApi {
 
     /** رابط خارجي في المتصفح العادي (المواقع المحمية مثل الشاملة القديمة) */
     static void open(String url) {
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+        if (!url.startsWith("http://") && !url.startsWith("https://") && !url.equals("claude://")) return; // claude:// يفتح Claude للحاسوب
         try {
             if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start();
             else java.awt.Desktop.getDesktop().browse(new java.net.URI(url));

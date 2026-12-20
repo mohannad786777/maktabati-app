@@ -464,14 +464,15 @@ jobs:
           gradle -p desktop stage -q
           $mods = "java.base,java.desktop,java.sql,java.net.http,jdk.httpserver,java.logging,java.naming,jdk.crypto.ec,jdk.crypto.cryptoki,java.management,jdk.unsupported,java.xml,jdk.charsets,jdk.localedata,jdk.zipfs"
           jpackage --type app-image --name MaktabatiShamela --input desktop/build/stage --main-jar maktabati.jar --main-class com.maktabati.app.Desk `
-            --icon desktop/maktabati.ico --app-version 26.12.20 --vendor "Maktabati" --description "Maktabati Shamela library" `
+            --icon desktop/maktabati.ico --app-version 26.12.2002 --vendor "Maktabati" --description "Maktabati Shamela library" `
             --java-options "-Dfile.encoding=UTF-8" --java-options "-Xmx2g" --java-options "-Dsun.stdout.encoding=UTF-8" `
+            --add-launcher MaktabatiMcp=desktop/windows/mcp.properties `
             --add-modules $mods --jlink-options "--strip-debug --no-man-pages --no-header-files --compress=2" --dest out
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item desktop/windows/README.txt out/MaktabatiShamela/ -ErrorAction SilentlyContinue
           Compress-Archive -Path out/MaktabatiShamela -DestinationPath out/MaktabatiShamela-Windows.zip -Force
           Get-Item out/MaktabatiShamela-Windows.zip | Format-List Name,Length
-          jpackage --type exe --name MaktabatiShamela --app-image out/MaktabatiShamela --app-version 26.12.20 --vendor "Maktabati" `
+          jpackage --type exe --name MaktabatiShamela --app-image out/MaktabatiShamela --app-version 26.12.2002 --vendor "Maktabati" `
             --win-shortcut --win-menu --win-menu-group "Maktabati" --win-dir-chooser --win-per-user-install --win-upgrade-uuid 6f1d0a2e-4b7c-4f8e-9a51-3c2d1e0f9b77 --dest out
           Get-ChildItem out | Format-Table Name,Length
       - name: Smoke test the packaged program on Windows
@@ -514,6 +515,15 @@ jobs:
           Write-Host "QURAN ON WINDOWS: found=$($qa.found) changed=$($qa.changed)"
           $fx = Invoke-RestMethod -Method Post -ContentType "application/json; charset=utf-8" -Body (& $J @{ op = "all"; body = "قال المؤلف في هذا`nالباب كلامًا`nحسنًا (1).`n(1) حاشية."; foot = "" }) http://127.0.0.1:47813/api/x/fix/page
           Write-Host "FIX ON WINDOWS: joined=$($fx.stats.joined) notes=$($fx.stats.notes)"
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8 ; $OutputEncoding = [Text.UTF8Encoding]::new($false)
+          Write-Host "MCP LAUNCHER: $(Test-Path out/MaktabatiShamela/MaktabatiMcp.exe)"
+          $br = Invoke-RestMethod -Method Post -ContentType "application/json; charset=utf-8" -Body (& $J @{ base = "$env:RUNNER_TEMP\clhome" }) http://127.0.0.1:47813/api/rs/bridge/install
+          Write-Host "BRIDGE CONFIG WRITTEN: $($br.written)"
+          Get-Content -Encoding UTF8 "$env:RUNNER_TEMP\clhome\Claude\claude_desktop_config.json" | Write-Host
+          $lines = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' + "`n" + '{"jsonrpc":"2.0","method":"notifications/initialized"}' + "`n" + '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' + "`n"
+          $mo = $lines | & out/MaktabatiShamela/MaktabatiMcp.exe | Out-String
+          Write-Host "MCP STDIO ON WINDOWS: $($mo.Length) chars; tools=$(([regex]::Matches($mo, 'maktabati_')).Count); arabic=$($mo.Contains('حقّق'))"
+          Write-Host $mo.Substring(0, [Math]::Min(600, $mo.Length))
           & $edge --headless=new --disable-gpu --window-size=1440,900 --virtual-time-budget=20000 --screenshot="$pwd\screens\win\w01-home.png" "http://127.0.0.1:47813/"
           Start-Sleep 3
           & $edge --headless=new --disable-gpu --window-size=1440,900 --virtual-time-budget=20000 --screenshot="$pwd\screens\win\w02-book.png" "http://127.0.0.1:47813/#book:$($b):1"
