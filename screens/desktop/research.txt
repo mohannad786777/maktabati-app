@@ -1,22 +1,22 @@
 OK   config loads: 15 providers, 6 servers, 7 tasks
 OK   qaf listed, off by default
 OK   providers have key pages
-OK   server shamela: 15 tools [shamela_search_library, search, fetch, shamela_verify_quote, shamela_search, shamela_find, shamela_read, shamela_get_details] instr=2057 chars 0.5s
-OK   server turath: 5 tools [discover_turath, search_turath, get_book, get_page, get_author] instr=0 chars 0.7s
-OK   server aljam3: 7 tools [search, list_books, get_book, get_page, list_authors, list_categories, list_libraries] instr=369 chars 0.6s
-OK   server islamic: 7 tools [search, fetch, get_quran_verses, list_quran_translations, get_quran_audio, get_hadith, browse_hadith_categories] instr=1808 chars 1.1s
+OK   server shamela: 15 tools [shamela_search_library, search, fetch, shamela_verify_quote, shamela_search, shamela_find, shamela_read, shamela_get_details] instr=2161 chars 0.2s
+OK   server turath: 5 tools [discover_turath, search_turath, get_book, get_page, get_author] instr=0 chars 0.4s
+OK   server aljam3: 7 tools [search, list_books, get_book, get_page, list_authors, list_categories, list_libraries] instr=369 chars 0.5s
+OK   server islamic: 7 tools [search, fetch, get_quran_verses, list_quran_translations, get_quran_audio, get_hadith, browse_hadith_categories] instr=1808 chars 0.8s
 OK   server local: 2 tools [search_my_books, read_my_book_page] instr=0 chars 0.0s
 OK   config saved with mock AI
 OK   ai/test answers
 OK   full prompt has task + question (2643 chars)
-OK   research run: status=done calls=4 ok-results=3 answer=862 chars 17s
+OK   research run: status=done calls=4 ok-results=3 answer=1107 chars 2s
 OK   follow-up in same session: status=done calls=1 ok-results=1 answer=113 chars 1s
 OK   history has 1 sessions
 OK   session has 2 turns
 OK   import shared Claude answer
 OK   model got base prompt + task
 OK   server instructions in prompt: True
-OK   bridge install merges Claude config: {"args": ["-Dfile.encoding=UTF-8", "-cp", "desktop/build/stage/json-20240303.jar:desktop/build/stage/slf4j-nop-2.0.13.jar:desktop/build/stage/pdfbox-3.0.3.jar:desktop/build/stage/pdfbox-io-3.0.3.jar:desktop/build/stage/slf4j-api-2.0.13.jar:desktop/build/stage/junrar-7.5.5.jar:desktop/build/stage/sql
+OK   bridge install merges Claude config: {"args": ["-Dfile.encoding=UTF-8", "-cp", "desktop/build/stage/maktabati.jar:desktop/build/stage/junrar-7.5.5.jar:desktop/build/stage/commons-logging-1.3.3.jar:desktop/build/stage/fontbox-3.0.3.jar:desktop/build/stage/pdfbox-io-3.0.3.jar:desktop/build/stage/slf4j-nop-2.0.13.jar:desktop/build/stage/s
 OK   stdio bridge: 3 replies, tools=['maktabati_pending', 'maktabati_instructions', 'maktabati_save', 'maktabati_search', 'maktabati_read']
 OK   pending set from Maktabati
 OK   Claude gets pending text + task prompt (2761 chars)
