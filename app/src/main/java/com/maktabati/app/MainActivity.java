@@ -13087,7 +13087,7 @@ public class MainActivity extends AppCompatActivity {
     private static String bokNass(Book.Page p, boolean foot) {
         String body = p.body == null ? "" : p.body.trim(), f = p.foot == null ? "" : p.foot.trim();
         String s = !foot ? com.maktabati.core.FootDetect.removeRefs(body) : f.isEmpty() ? body : body + "\n__________\n" + f;
-        s = s.replace("\r", "").replace("\n", "\r\n");
+        s = s.replace("\r", "").replace("\n", "\r"); // بصمة الشاملة: الأسطر بـ CR وحده
         return s.isEmpty() ? " " : s;
     }
 

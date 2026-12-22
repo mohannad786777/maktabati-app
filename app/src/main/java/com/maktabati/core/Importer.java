@@ -268,10 +268,13 @@ public final class Importer {
                         if (tit.trim().isEmpty()) continue;
                         long id = num(r.get("id"), num(r.get("Id"), 0));
                         int lvl = (int) num(r.get("lvl"), num(r.get("Lvl"), 1));
-                        toc.add(new Object[]{id, ord++, Math.max(1, lvl), tit.trim()});
+                        long sub = num(r.get("sub"), num(r.get("Sub"), 0)); // بصمة الشاملة: ORDER BY id, sub
+                        toc.add(new Object[]{id, ord++, Math.max(1, lvl), tit.trim(), sub});
                     }
                     Collections.sort(toc, (a, c) -> {
                         int x = Long.compare((Long) a[0], (Long) c[0]);
+                        if (x != 0) return x;
+                        x = Long.compare((Long) a[4], (Long) c[4]);
                         return x != 0 ? x : Integer.compare((Integer) a[1], (Integer) c[1]);
                     });
                     for (Object[] t : toc) {

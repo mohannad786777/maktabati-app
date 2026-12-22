@@ -36,6 +36,13 @@ public final class BokWriter {
     }
 
     static final int P = 2048, TB = 68, TT = 12308, TM = 27;
+
+    /** بصمة الشاملة 3.65: أسطر النص (nass) تُفصل بـ CR وحده، لا بـ CRLF (البطاقة Betaka وحدها بـ CRLF) */
+    public static String shamelaLines(String s) {
+        if (s == null) return " ";
+        s = s.replace("\r\n", "\r").replace('\n', '\r');
+        return s.isEmpty() ? " " : s;
+    }
     private byte[] d; private int len;
 
     private BokWriter(byte[] tpl) { d = tpl; len = tpl.length; }
@@ -78,9 +85,32 @@ public final class BokWriter {
         return r;
     }
     private List<Integer> lvalPages() {
+        java.util.Set<Integer> keep = systemLvalPages();
         List<Integer> r = new ArrayList<>();
-        for (int n = 0; n < pages(); n++) if (u8(n * P) == 1 && d[n * P + 4] == 'L' && d[n * P + 5] == 'V' && d[n * P + 6] == 'A' && d[n * P + 7] == 'L') r.add(n);
+        for (int n = 0; n < pages(); n++) if (u8(n * P) == 1 && d[n * P + 4] == 'L' && d[n * P + 5] == 'V' && d[n * P + 6] == 'A' && d[n * P + 7] == 'L' && !keep.contains(n)) r.add(n);
         return r;
+    }
+
+    /** بصمة الشاملة: صفحات LVAL التي فيها خصائص قاعدة البيانات (MSysDb: AccessVersion وDbBiDi، وSummaryInfo، وUserDefined)
+     *  يشير إليها جدول النظام MSysObjects، فلا تُمسح ولا يُكتب فيها نص الكتاب */
+    private java.util.Set<Integer> systemLvalPages() {
+        java.util.Set<Integer> keep = new java.util.HashSet<>();
+        try {
+            Tdef t = tdef(2);
+            for (int n : pagesOf(2))
+                for (int[] row : rows(n)) {
+                    if ((u16(n * P + 10 + 2 * row[0]) & 0xC000) != 0) continue;
+                    Map<String, byte[]> r = decodeRow(rowBytes(n, row), t);
+                    for (Col c : t.cols) {
+                        if (c.type != 11 && c.type != 12) continue;
+                        byte[] v = r.get(c.name);
+                        if (v == null || v.length < 12 || (v[3] & 0x80) != 0) continue;
+                        int dp = (v[4] & 0xff) | (v[5] & 0xff) << 8 | (v[6] & 0xff) << 16 | (v[7] & 0xff) << 24;
+                        keep.add(dp >>> 8);
+                    }
+                }
+        } catch (Exception ignored) { }
+        return keep;
     }
     /** صفوف صفحة: {رقم، بداية، نهاية} */
     private List<int[]> rows(int n) {
@@ -275,14 +305,21 @@ public final class BokWriter {
         PW BW = new PW(bp, tagB, false);
         for (int i = 0; i < nb; i++) {
             Page pg = data.pages.get(i);
-            v.clear(); v.put("id", L1(i + 1)); v.put("nass", memo(pg.nass == null || pg.nass.isEmpty() ? " " : pg.nass, false));
+            v.clear(); v.put("id", L1(i + 1)); v.put("nass", memo(shamelaLines(pg.nass), false));
             v.put("part", memo(pg.part == null || pg.part.isEmpty() ? "1" : pg.part, true)); v.put("page", L1(pg.page)); v.put("hno", null);
             BW.add(encodeRow(v, tb));
         }
         BW.flush();
         List<Integer> tp = new ArrayList<>(tpages); tp.addAll(newt);
         PW TW = new PW(tp, tagT, false);
-        for (Toc t : data.toc) { v.clear(); v.put("id", L1(t.id)); v.put("tit", memo(t.title, false)); v.put("lvl", new byte[]{(byte) Math.max(1, Math.min(9, t.level))}); v.put("sub", new byte[]{0}); TW.add(encodeRow(v, tt)); }
+        // بصمة الشاملة: العناوين التي تقع في الصفحة نفسها تُرتَّب بالحقل sub (0، 1، 2…)، وتقرؤها الشاملة بـ ORDER BY id, sub
+        List<Toc> toc = new ArrayList<>(data.toc);
+        java.util.Collections.sort(toc, (x, y) -> Integer.compare(x.id, y.id)); // ترتيب ثابت يحفظ ترتيب العناوين داخل الصفحة
+        int lastId = Integer.MIN_VALUE, sub = 0;
+        for (Toc t : toc) {
+            sub = t.id == lastId ? sub + 1 : 0; lastId = t.id;
+            v.clear(); v.put("id", L1(t.id)); v.put("tit", memo(t.title, false)); v.put("lvl", new byte[]{(byte) Math.max(1, Math.min(9, t.level))}); v.put("sub", new byte[]{(byte) Math.min(255, sub)}); TW.add(encodeRow(v, tt));
+        }
         TW.flush();
         v.clear();
         for (Col c : tm.cols) v.put(c.name, null);

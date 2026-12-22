@@ -103,13 +103,13 @@ final class DeskMore {
         return template;
     }
 
-    /** نص صفحة كما تكتبه الشاملة: الأسطر بـ CRLF، والحاشية بعد فاصل «__________» */
+    /** نص صفحة كما تكتبه الشاملة 3.65: الأسطر بـ CR وحده، والحاشية بعد سطر «__________» (عشر شرطات) */
     static String nass(Book.Page p, String footMode) {
         String body = p.body == null ? "" : p.body.trim(), foot = p.foot == null ? "" : p.foot.trim();
         String s = body;
         if (!foot.isEmpty() && !"none".equals(footMode)) s = body + "\n__________\n" + foot;
         if ("none".equals(footMode)) s = FootDetect.removeRefs(body);
-        s = s.replace("\r", "").replace("\n", "\r\n");
+        s = s.replace("\r", "").replace("\n", "\r"); // بصمة الشاملة: الأسطر بـ CR وحده
         return s.isEmpty() ? " " : s;
     }
 
