@@ -96,7 +96,7 @@ try:
     two = [b["id"] for b in books[:2]]
     r = api("x/bok", {"books": [bok["id"]], "combine": False, "foot": "keep", "toc": True})
     f = r["files"][0]
-    check(os.path.getsize(f["path"]) > 1000000 and f["pages"] > 0, "bok export single: %s pages=%d toc=%d id=%d" % (os.path.basename(f["path"]), f["pages"], f["toc"], f["bkid"]))
+    check(10000 < os.path.getsize(f["path"]) < 1500000 and f["pages"] > 0, "bok export single (compact, %d bytes):" % os.path.getsize(f["path"]) + " %s pages=%d toc=%d id=%d" % (os.path.basename(f["path"]), f["pages"], f["toc"], f["bkid"]))
     r = api("x/bok", {"books": two, "combine": True, "title": "مجموعة اختبار", "foot": "none", "toc": True})
     f2 = r["files"][0]
     check(f2["toc"] >= 2, "bok combined: pages=%d toc=%d" % (f2["pages"], f2["toc"]))

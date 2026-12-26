@@ -981,7 +981,7 @@ final class DeskMore {
                     out.put(new JSONObject().put("id", id).put("name", x.optString("book_name", x.optString("name"))).put("author", an).put("authorId", au)
                             .put("cat", x.optString("category")).put("pages", 0).put("pdf", false).put("via", "shamela"));
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception e) { System.err.println("shamela catalogue fallback: " + e); }
         }
         return out;
     }

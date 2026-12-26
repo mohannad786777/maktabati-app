@@ -165,7 +165,7 @@ with sync_playwright() as pw:
     shot("s06-search.png", 1)
     pg.click('button[data-a="go"]')
     shot("s07-results.png", 3)
-    pg.click(".rhits .hit >> nth=0")
+    pg.dblclick("table.rt tbody tr >> nth=0")
     shot("s08-hit-open.png", 2.5)
     pg.evaluate("openSearch({}); setTimeout(()=>document.querySelector('.srcsel .s[data-s=s4]').click(), 300)")
     time.sleep(2.5)

@@ -425,6 +425,7 @@ jobs:
           mkdir -p /tmp/sdata
           java -Dfile.encoding=UTF-8 -cp "desktop/build/stage/*" com.maktabati.app.DeskShMain --server --data /tmp/sdata > sh_server.log 2>&1 &
           for i in $(seq 1 60); do curl -s http://127.0.0.1:47823/api/ping && break; sleep 1; done
+          echo "== shamela catalogue reachability ==" ; curl -s -m 30 -X POST https://qurangallery.com/mcp/ -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' -o /tmp/qg.txt -w 'HTTP %{http_code}\n' || true ; head -c 300 /tmp/qg.txt ; echo
           python desktop/test/sh_test.py screens/desktop || true
           echo "===== SH SERVER LOG =====" ; tail -40 sh_server.log
           echo "===== SERVER LOG =====" ; tail -60 server.log
