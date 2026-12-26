@@ -343,22 +343,92 @@ final class Researcher {
     static JSONArray shamelaFind(String q, boolean byAuthor) throws Exception {
         JSONObject srv = new JSONObject().put("id", "shamela").put("name", "المكتبة الشاملة").put("url", "https://qurangallery.com/mcp/").put("key", "");
         Conn c = conn(srv);
-        JSONObject args = new JSONObject().put("query", q).put("type", "book").put("match", byAuthor ? "text" : "name")
-                .put("limit", byAuthor ? 100 : 20).put("response_format", "json");
-        String t = resultText(callTool(c, "shamela_find", args));
+        JSONObject findSchema = toolProps(c, "shamela_find");
+        JSONArray out = new JSONArray();
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        if (!byAuthor) {
+            addBooks(out, seen, shFind(c, findSchema, q, "book", "name", 20));
+            if (out.length() < 3 && findSchema.has("match")) addBooks(out, seen, shFind(c, findSchema, q, "book", "text", 40));
+            return out;
+        }
+        if (findSchema.has("match")) { addBooks(out, seen, shFind(c, findSchema, q, "book", "text", 100)); if (out.length() > 0) return out; }
+        // الخادم لا يعرف المطابقة النصية: نجد المؤلف أولًا ثم نسرد كتبه
+        JSONObject ar = shFind(c, findSchema, q, "author", "name", 5);
+        JSONArray auths = ar.optJSONArray("authors");
+        if (auths == null) auths = ar.optJSONArray("results");
+        JSONObject lb = toolProps(c, "shamela_list_books");
+        if (auths != null) for (int k = 0; k < Math.min(2, auths.length()); k++) {
+            JSONObject a = auths.optJSONObject(k);
+            if (a == null) continue;
+            int aid = a.optInt("author_id", a.optInt("id"));
+            if (aid <= 0) continue;
+            if (findSchema.has("scope")) addBooks(out, seen, shCall(c, "shamela_find", new JSONObject().put("query", q).put("type", "book")
+                    .put("scope", new JSONObject().put("author_ids", new JSONArray().put(aid))).put("limit", 100), findSchema));
+            if (out.length() == 0 && lb.length() > 0) {
+                JSONObject la = new JSONObject();
+                if (lb.has("author_id")) la.put("author_id", aid);
+                else if (lb.has("author_ids")) la.put("author_ids", new JSONArray().put(aid));
+                else if (lb.has("author")) la.put("author", aid);
+                else continue;
+                la.put("limit", 100);
+                addBooks(out, seen, shCall(c, "shamela_list_books", la, lb));
+            }
+        }
+        return out;
+    }
+
+    /** خصائص مدخلات أداة كما يصفها الخادم، لنرسل ما يقبله فقط (تختلف إصدارات الخادم) */
+    private static JSONObject toolProps(Conn c, String tool) {
+        if (c.tools != null) for (int i = 0; i < c.tools.length(); i++) {
+            JSONObject t = c.tools.optJSONObject(i);
+            if (t != null && tool.equals(t.optString("name"))) {
+                JSONObject sc = t.optJSONObject("inputSchema");
+                JSONObject pr = sc == null ? null : sc.optJSONObject("properties");
+                return pr == null ? new JSONObject() : pr;
+            }
+        }
+        return new JSONObject();
+    }
+
+    private static JSONObject shFind(Conn c, JSONObject props, String q, String type, String match, int limit) throws Exception {
+        JSONObject a = new JSONObject().put("query", q).put("type", type).put("match", match).put("limit", limit);
+        return shCall(c, "shamela_find", a, props);
+    }
+
+    private static JSONObject shCall(Conn c, String tool, JSONObject args, JSONObject props) throws Exception {
+        JSONObject a = new JSONObject();
+        java.util.Iterator<String> it = args.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            if (props.length() > 0 && !props.has(k)) continue; // مفتاح لا يعرفه هذا الإصدار
+            Object v = args.get(k);
+            JSONObject p = props.optJSONObject(k);
+            if (p != null && v instanceof Integer && p.has("maximum")) v = Math.min((Integer) v, p.optInt("maximum", (Integer) v));
+            if (p != null && p.optJSONArray("enum") != null && v instanceof String) {
+                JSONArray en = p.optJSONArray("enum"); boolean ok = false;
+                for (int i = 0; i < en.length(); i++) if (v.equals(en.opt(i))) ok = true;
+                if (!ok) continue;
+            }
+            a.put(k, v);
+        }
+        if (props.length() == 0 || props.has("response_format")) a.put("response_format", "json");
+        String t = resultText(callTool(c, tool, a));
         lastShamela = t.length() > 600 ? t.substring(0, 600) : t;
         int i = t.indexOf('{');
-        if (i < 0) return new JSONArray();
-        JSONObject r = new JSONObject(t.substring(i));
-        JSONArray out = r.optJSONArray("results");
-        if (out == null) out = r.optJSONArray("books");
-        if (!byAuthor && (out == null || out.length() < 3)) { // الاسم بالتقريب لم يكفِ: كلمات العنوان
-            args.put("match", "text").put("limit", 40);
-            String t2 = resultText(callTool(c, "shamela_find", args));
-            int k = t2.indexOf('{');
-            if (k >= 0) { JSONArray more = new JSONObject(t2.substring(k)).optJSONArray("results"); if (more != null) { if (out == null) out = new JSONArray(); for (int m = 0; m < more.length(); m++) out.put(more.get(m)); } }
+        if (i < 0 || t.startsWith("خطأ")) throw new Exception(lastShamela);
+        return new JSONObject(t.substring(i));
+    }
+
+    private static void addBooks(JSONArray out, java.util.Set<Integer> seen, JSONObject r) {
+        JSONArray b = r.optJSONArray("books");
+        if (b == null) b = r.optJSONArray("results");
+        if (b == null) return;
+        for (int i = 0; i < b.length(); i++) {
+            JSONObject x = b.optJSONObject(i);
+            if (x == null) continue;
+            int id = x.optInt("book_id", x.optInt("id"));
+            if (id > 0 && seen.add(id)) out.put(x);
         }
-        return out == null ? new JSONArray() : out;
     }
 
     private static void init(Conn c) throws Exception {
