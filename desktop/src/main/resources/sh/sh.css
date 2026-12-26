@@ -15,11 +15,11 @@
   --desk: #D9CCAE; --sel: #FFE08A; --accent: #9A6B1F; --line: #CFC6AE; --soft: #6B6356; --hl: #FFE45C;
   --uifont: "Tahoma", "Segoe UI", "Noto Kufi", sans-serif;
   --tfont: "Traditional Arabic", "Amiri", "Naskh", serif; --tsize: 22px; --tline: 1.85; --fsize: 18px;
-  --ico: 26px;
+  --ico: 26px; --uiink: #222; --uiink2: #5a3d0a;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
-body { font: 13px/1.5 var(--uifont); color: #222; background: var(--bar); direction: rtl; user-select: none; display: flex; flex-direction: column; }
+body { font: 13px/1.5 var(--uifont); color: var(--uiink); background: var(--bar); direction: rtl; user-select: none; display: flex; flex-direction: column; }
 button, input, select, textarea { font: inherit; }
 input[type=text], input[type=number], input[type=search], select, textarea { border: 1px solid #A5A08F; background: #fff; padding: 2px 5px; border-radius: 2px; color: #111; }
 input[type=number] { width: 4.5em; }
@@ -29,7 +29,7 @@ textarea { user-select: text; }
 #menubar { display: flex; gap: 0; padding: 1px 4px; background: linear-gradient(var(--bar2), var(--bar)); border-bottom: 1px solid var(--barline); position: relative; z-index: 5000; }
 .mi { padding: 3px 10px; cursor: default; border: 1px solid transparent; border-radius: 2px; position: relative; }
 .mi:hover, .mi.open { background: var(--btnh); border-color: var(--btnb); }
-.menu { position: absolute; top: 100%; right: -1px; min-width: 250px; background: #fff; border: 1px solid #8E8A7C; box-shadow: 2px 3px 8px rgba(0,0,0,.25); padding: 3px 0; display: none; z-index: 6000; }
+.menu { color: #222; position: absolute; top: 100%; right: -1px; min-width: 250px; background: #fff; border: 1px solid #8E8A7C; box-shadow: 2px 3px 8px rgba(0,0,0,.25); padding: 3px 0; display: none; z-index: 6000; }
 .mi.open > .menu { display: block; }
 .menu .it { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 22px; white-space: nowrap; }
 .menu .it:hover { background: var(--btnh); }
@@ -57,7 +57,7 @@ textarea { user-select: text; }
 #toolbar2 .tl:hover { background: var(--btnh); border-color: var(--btnb); }
 #toolbar2 .tl.on { background: #FFE9A8; border-color: var(--btnb); font-weight: bold; }
 #toolbar2.hide { display: none; }
-#activebar { padding: 2px 10px; min-height: 22px; background: var(--bar2); border-bottom: 1px solid var(--barline); color: #5a3d0a; font-size: 12.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#activebar { padding: 2px 10px; min-height: 22px; background: var(--bar2); border-bottom: 1px solid var(--barline); color: var(--uiink2); font-size: 12.5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------------------------------------------------------------- سطح البرنامج والشاشات */
 #desk { flex: 1; position: relative; overflow: hidden; background-color: var(--desk); }
@@ -147,7 +147,7 @@ legend { color: #6a4b12; font-weight: bold; padding: 0 5px; }
 .navbar { display: flex; align-items: center; gap: 4px; padding: 3px 6px; background: var(--bar); border-top: 1px solid var(--barline); flex-wrap: wrap; flex: none; }
 .navbar .tb { width: 30px; height: 28px; }
 .navbar .tb svg { width: 20px; height: 20px; }
-.navbar .lbl { color: #555; }
+.navbar .lbl, .navbar label { color: var(--uiink); }
 .tnode { padding: 1px 4px 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; font-size: 13.5px; display: flex; align-items: center; gap: 2px; }
 .tnode:hover { background: #FFF6D8; }
 .tnode.cur { background: #2F5FA8; color: #fff; }
@@ -188,7 +188,7 @@ legend { color: #6a4b12; font-weight: bold; padding: 0 5px; }
 .preview { border: 1px solid #A49C84; padding: 10px 16px; background: var(--paper); color: var(--ink); font-family: var(--tfont); font-size: var(--tsize); line-height: var(--tline); }
 
 /* ---------------------------------------------------------------- شريط الحالة والنوافذ المنبثقة */
-#status { display: flex; gap: 12px; padding: 2px 10px; border-top: 1px solid var(--barline); background: var(--bar); font-size: 12px; color: #444; min-height: 22px; align-items: center; }
+#status { display: flex; gap: 12px; padding: 2px 10px; border-top: 1px solid var(--barline); background: var(--bar); font-size: 12px; color: var(--uiink); min-height: 22px; align-items: center; }
 #status .grow { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #ctx { position: fixed; z-index: 9000; background: #fff; border: 1px solid #8E8A7C; box-shadow: 2px 3px 8px rgba(0,0,0,.25); padding: 3px 0; display: none; min-width: 210px; }
 #ctx .it { padding: 4px 16px; }
@@ -203,3 +203,7 @@ legend { color: #6a4b12; font-weight: bold; padding: 0 5px; }
 #toast.on { opacity: .93; }
 iframe.ext { flex: 1; border: 0; width: 100%; background: #fff; }
 pre.rep { white-space: pre-wrap; direction: ltr; text-align: left; font: 11.5px/1.45 Consolas, monospace; background: #FAFAF5; border: 1px solid #ddd; padding: 8px; max-height: 300px; overflow: auto; user-select: text; }
+
+/* ما خلفيته فاتحة دائمًا يبقى نصه داكنًا في كل الهيئات */
+.pane, .tabbody, .tab, #modal .dlg .dbody, .th, fieldset, .srcsel { color: #222; }
+.srcsel { background: #F6F1E2; }
