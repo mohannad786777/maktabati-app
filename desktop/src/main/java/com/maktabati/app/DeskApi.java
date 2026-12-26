@@ -91,7 +91,7 @@ final class DeskApi {
         Map<String, String> q = Desk.query(ex);
         try {
             switch (p) {
-                case "ping": Desk.lastPing = System.currentTimeMillis(); Desk.json(ex, new JSONObject().put("app", "maktabati").put("v", Desk.VERSION)); return;
+                case "ping": Desk.lastPing = System.currentTimeMillis(); Desk.json(ex, new JSONObject().put("app", "maktabati").put("v", Desk.VERSION).put("sh", Desk.SH)); return;
                 case "state": Desk.json(ex, state()); return;
                 case "prefs": Desk.json(ex, Desk.prefs.all()); return;
                 case "prefs/set": { JSONObject b = Desk.body(ex); for (String k : b.keySet()) Desk.prefs.put(k, b.get(k)); Desk.json(ex, ok()); return; }
@@ -243,6 +243,7 @@ final class DeskApi {
                 case "ai/ollama": Desk.json(ex, ollama()); return;
                 case "quran/check": Desk.json(ex, quranCheck(Desk.body(ex).optString("text"))); return;
                 default:
+                    if (p.startsWith("sh/") && DeskSh.handle(ex, p.substring(3), q)) return;
                     if (DeskMcp.handle(ex, p)) return;
                     if (p.startsWith("rs/")) { Desk.json(ex, Researcher.handle(p.substring(3), Desk.body(ex))); return; }
                     if (DeskMore.handle(ex, p, q)) return;

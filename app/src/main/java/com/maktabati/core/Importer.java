@@ -207,7 +207,13 @@ public final class Importer {
     // ======================================================================
     private static final Pattern DIGITS = Pattern.compile("\\d+");
 
-    public static List<Book> fromBok(File f, String base, Progress pr) throws IOException {
+    public static List<Book> fromBok(File f, String base, Progress pr) throws IOException { return fromBok(f, base, pr, null, null); }
+
+    /**
+     * onlyId: كتاب واحد من ملف أرشيف الشاملة 3 (Books/Archive/*.mdb فيه جداول b&lt;رقم&gt; وt&lt;رقم&gt; لعدة كتب)،
+     * وmeta: بطاقته من main.mdb (0bok) لأن الأرشيف لا جدول Main فيه.
+     */
+    public static List<Book> fromBok(File f, String base, Progress pr, String onlyId, Map<String, Object> meta) throws IOException {
         List<Book> books = new ArrayList<>();
         try (Jet db = new Jet(f)) {
             Map<String, Integer> tables = db.tables();
@@ -223,7 +229,13 @@ public final class Importer {
                 String sid = String.valueOf(id);
                 if (lower.containsKey("b" + sid)) { pairs.add(new String[]{"b" + sid, "t" + sid}); mainFor.add(m); }
             }
-            if (pairs.isEmpty()) {
+            if (onlyId != null) {
+                pairs.clear(); mainFor.clear();
+                Map<String, Object> m = meta;
+                for (Map<String, Object> x : mains) if (onlyId.equals(String.valueOf(x.get("BkId")))) m = meta == null ? x : m;
+                if (lower.containsKey("b" + onlyId)) { pairs.add(new String[]{"b" + onlyId, "t" + onlyId}); mainFor.add(m); }
+            }
+            if (pairs.isEmpty() && onlyId == null) {
                 for (String n : lower.keySet()) {
                     if (n.matches("b\\d+")) { pairs.add(new String[]{n, "t" + n.substring(1)}); mainFor.add(mains.isEmpty() ? null : mains.get(0)); }
                 }

@@ -2,9 +2,9 @@
 plugins { id 'application' }
 
 group = 'com.maktabati'
-version = '2026.12.22.1'
+version = '2026.12.26.1'
 
-java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 } // لوسين 10 (فهارس الشاملة 4) يطلب جافا 21
 
 repositories { mavenCentral() }
 
@@ -14,6 +14,9 @@ dependencies {
     implementation 'com.github.junrar:junrar:7.5.5'
     implementation 'org.slf4j:slf4j-nop:2.0.13'
     implementation 'org.apache.pdfbox:pdfbox:3.0.3'
+    // قراءة فهارس الشاملة 4 (لوسين 10، ومعه قارئ الصيغ الأقدم Lucene95 التي كُتبت بها بعض أجزاء فهارسها)
+    implementation 'org.apache.lucene:lucene-core:10.+'
+    implementation 'org.apache.lucene:lucene-backward-codecs:10.+'
 }
 
 sourceSets {

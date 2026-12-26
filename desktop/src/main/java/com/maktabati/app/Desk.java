@@ -29,8 +29,10 @@ import java.util.concurrent.Executors;
 public final class Desk {
     private Desk() { }
 
-    static final String VERSION = "2026.12.22.1";
-    static final int PORT = 47813;
+    static final String VERSION = "2026.12.26.1";
+    static int PORT = 47813;
+    /** «الشاملة المتجددة»: برنامج ثانٍ مستقل (منفذ ومجلد بيانات ونافذة خاصة به) بواجهة الشاملة 3.65 على النواة نفسها */
+    static boolean SH;
 
     static File dataDir;
     static DeskDb db;
@@ -42,7 +44,9 @@ public final class Desk {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("file.encoding", "UTF-8");
-        for (String a : args) if (a.equals("--server")) serverOnly = true;
+        for (String a : args) { if (a.equals("--server")) serverOnly = true; if (a.equals("--sh")) SH = true; }
+        if (SH) PORT = 47823;
+        for (int i = 0; i < args.length - 1; i++) if (args[i].equals("--port")) PORT = Integer.parseInt(args[i + 1]);
         String dd = null;
         for (int i = 0; i < args.length - 1; i++) if (args[i].equals("--data")) dd = args[i + 1];
         dataDir = dd != null ? new File(dd) : defaultDataDir();
@@ -59,13 +63,13 @@ public final class Desk {
             public String[] page(long book, int pno) { com.maktabati.core.Book.Page p = db.page(book, pno); return p == null ? null : new String[]{p.body, p.foot, p.part, p.page}; }
         });
         HttpServer srv;
-        try { srv = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 64); }
+        try { srv = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 64); } // منفذ خاص بكل برنامج
         catch (Exception e) { srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 64); }
         port = srv.getAddress().getPort();
         srv.setExecutor(Executors.newFixedThreadPool(24));
         srv.createContext("/", Desk::handle);
         srv.start();
-        System.out.println("MAKTABATI READY http://127.0.0.1:" + port + "/  data=" + dataDir);
+        System.out.println((SH ? "SHAMELA " : "") + "MAKTABATI READY http://127.0.0.1:" + port + "/  data=" + dataDir);
         DeskApi.init();
         if (!serverOnly) {
             openWindow("http://127.0.0.1:" + port + "/");
@@ -91,7 +95,7 @@ public final class Desk {
             }
         } catch (Exception ignored) { }
         String ad = System.getenv("APPDATA");
-        return new File(ad != null ? ad : System.getProperty("user.home"), "MaktabatiShamela");
+        return new File(ad != null ? ad : System.getProperty("user.home"), SH ? "ShamelaMutajaddida" : "MaktabatiShamela");
     }
 
     static boolean ping(int p) {
@@ -133,13 +137,14 @@ public final class Desk {
         try {
             String path = ex.getRequestURI().getRawPath();
             if (path.startsWith("/api/")) { DeskApi.handle(ex, path.substring(5)); return; }
-            if (path.equals("/")) path = "/index.html";
+            if (path.equals("/")) path = SH ? "/shamela.html" : "/index.html";
             path = URLDecoder.decode(path, "UTF-8");
             if (path.contains("..")) { send(ex, 403, "text/plain", "no".getBytes()); return; }
             if (path.startsWith("/userfonts/")) { sendFile(ex, new File(new File(dataDir, "fonts"), path.substring(11))); return; }
             if (path.startsWith("/pdf/")) { sendFile(ex, new File(new File(dataDir, "pdf"), path.substring(5))); return; }
             if (path.startsWith("/covers/")) { sendFile(ex, new File(new File(dataDir, "covers"), path.substring(8))); return; }
-            InputStream in = Desk.class.getResourceAsStream("/web" + path);
+            InputStream in = SH ? Desk.class.getResourceAsStream("/sh" + path) : null;
+            if (in == null) in = Desk.class.getResourceAsStream("/web" + path);
             if (in == null) { send(ex, 404, "text/plain", "not found".getBytes()); return; }
             byte[] b = Mcp.readAll(in);
             ex.getResponseHeaders().add("Cache-Control", path.startsWith("/fonts/") ? "max-age=604800" : "no-cache");

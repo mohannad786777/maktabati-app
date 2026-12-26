@@ -833,6 +833,13 @@ window.addEventListener("hashchange", () => {
   applyLook(); drawSide(); loadUserFonts();
   await loadState().catch(fail);
   const hash = decodeURIComponent(location.hash.slice(1));
+  // مضمَّنة داخل «الشاملة المتجددة»: صفحة واحدة بلا شريط جانبي ولا بطاقات
+  if (new URLSearchParams(location.search).get("embed")) {
+    document.body.classList.add("embed");
+    if (hash === "xsearch") openXSearch(); else openSources();
+    watchJobs();
+    return;
+  }
   openHome();
   if (hash.startsWith("book:")) { const [, b, p] = hash.split(":"); openBook(+b, +p || 0); }
   else if (hash === "search") openSearch();
