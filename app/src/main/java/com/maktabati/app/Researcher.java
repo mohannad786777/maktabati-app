@@ -346,6 +346,11 @@ final class Researcher {
         JSONObject findSchema = toolProps(c, "shamela_find");
         JSONArray out = new JSONArray();
         java.util.Set<Integer> seen = new java.util.HashSet<>();
+        if (findSchema.has("kind")) { // إصدار الخادم العام: kind=book يطابق العنوان والمؤلف والبطاقة، kind=name يطابق الأسماء
+            try { addBooks(out, seen, shCall(c, "shamela_find", new JSONObject().put("query", q).put("kind", "book").put("type", "book").put("limit", byAuthor ? 100 : 50), findSchema)); } catch (Exception e) { if (!byAuthor) throw e; }
+            if (!byAuthor && out.length() < 3) addBooks(out, seen, shCall(c, "shamela_find", new JSONObject().put("query", q).put("kind", "name").put("type", "book").put("limit", 20), findSchema));
+            if (out.length() > 0 || !byAuthor) return out;
+        }
         if (!byAuthor) {
             addBooks(out, seen, shFind(c, findSchema, q, "book", "name", 20));
             if (out.length() < 3 && findSchema.has("match")) addBooks(out, seen, shFind(c, findSchema, q, "book", "text", 40));
@@ -362,7 +367,7 @@ final class Researcher {
             if (a == null) continue;
             int aid = a.optInt("author_id", a.optInt("id"));
             if (aid <= 0) continue;
-            if (findSchema.has("scope")) addBooks(out, seen, shCall(c, "shamela_find", new JSONObject().put("query", q).put("type", "book")
+            if (findSchema.has("scope")) addBooks(out, seen, shCall(c, "shamela_find", new JSONObject().put("query", q).put("type", "book").put("kind", "book")
                     .put("scope", new JSONObject().put("author_ids", new JSONArray().put(aid))).put("limit", 100), findSchema));
             if (out.length() == 0 && lb.length() > 0) {
                 JSONObject la = new JSONObject();
