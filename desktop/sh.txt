@@ -1,0 +1,51 @@
+PING {'app': 'maktabati', 'sh': True, 'v': '2026.12.26.1'}
+OK   s4 connected {'path': '/tmp/s4fx', 'books': 2, 'root': '/tmp/s4fx/database', 'ok': True}
+OK   s3 connected {'path': '/tmp/s3fx', 'books': 1, 'root': '/tmp/s3fx', 'ok': True}
+CHECK S4 {"books": 2, "cats": 2, "src": "s4", "ix_book": {"docs": 1, "stored": {"betaka": "الكتاب: كتاب اختبار الشاملة الرابعة المؤلف: مؤلف الاختبار بطاقة من فهرس الكتب", "id": "1001"}, "fields": ["id:NONE:idx", "betaka:NONE"]}, "root": "/tmp/s4fx/database", "ok": true, "sample": {"pages": 6, "ms": 167, "toc": 3, "id": 1001, "title": "كتاب اختبار الشاملة الرابعة", "withText": 6, "first": "بسم الله الرحمن الرحيم، مقدمة كتاب الاختبار."}, "ix_page": {"docs": 6, "stored": {"id": "1001-1", "body": "بسم الله الرحمن الرحيم، مقدمة كتاب الاختبار."}, "fields": ["book_key:NONE:idx", "book:NUMERIC", "page:NUMERIC", "id:NONE:idx", "body:NONE:idx", "n_body:NONE:idx", "foot:NONE:idx"]}, "ix_title": {"docs": 3, "stored": {"id": "1001-1", "body": "المقدمة"}, "fields": ["book_key:NONE:idx", "book:NUMERIC", "id:NONE:idx", "body:NONE:idx"]}}
+OK   s4 sample has text 
+OK   s4 cats [{'name': 'العقيدة', 'count': 1, 'id': 1}, {'name': 'كتب الأدب', 'count': 1, 'id': 2}]
+OK   s4 book pages/toc (6, [[0, 1, 'المقدمة'], [2, 2, 'باب فضل العلم'], [4, 2, 'باب الأدب']], [['1', '3'], ['1', '4'], ['1', '5']], 'الكتاب: كتاب اختبار الشاملة الرابعة\nالمؤلف: مؤلف الاختبار\nبطاقة من فهرس الكتب')
+OK   s4 page body+foot {'pno': 1, 'marked': False, 'part': '1', 'page': '4', 'body': 'قال المصنف: طَلَبُ العِلْمِ فريضة على كل مسلم (1).', 'foot': '(1) حديث مشهور، حاشية الاختبار.'}
+OK   s4 search {"hits": 1, "books": 1, "terms": ["طلب", "العلم"], "src": "s4", "capped": false, "ms": 27, "groups": [{"hits": [{"snip": "قال المصنف: <mark>طَلَبُ</mark> <mark>العِلْمِ</mark> فريضة على كل مسلم (1).", "pid": 2, "foot": false}], "author": "مؤلف الاختبار", "book": 1001, "cat": 2, "title": "كتاب اختبار الشاملة الرابعة"}]}
+OK   s4 phrase search 1
+OK   s4 titles search 1
+OK   findin 1
+CHECK S3 {"books": 1, "cats": 1, "src": "s3", "root": "/tmp/s3fx", "ok": true, "sample": {"pages": 27, "ms": 24, "toc": 6, "id": 12345, "title": "كتاب تجريبي للمكتبة", "withText": 27, "first": "مقدمة الكتاب الحمد لله رب العالمين، هذا كتاب تجريبي لاختبار برنامج مكتبتي. قال تعالى: {وَقُلْ رَبِّ زِدْنِي عِلْمًا} (1)"}}
+OK   s3 sample 
+OK   export bok ('كتاب اختبار الشاملة الرابعة.bok', 25298944, '')
+OK   export epub ('كتاب اختبار الشاملة الرابعة.epub', 3814, '')
+OK   export docx ('كتاب اختبار الشاملة الرابعة.docx', 3665, '')
+OK   export txt ('كتاب اختبار الشاملة الرابعة.txt', 665, '')
+OK   export txt without tashkeel 
+OK   export html ('كتاب اختبار الشاملة الرابعة.html', 1375, '')
+OK   export html without footnotes 
+OK   export doc ('كتاب اختبار الشاملة الرابعة.doc', 1523, '')
+IMPORT S4 [{'file': 's4:1001', 'books': [{'pages': 6, 'toc': 3, 'id': 1, 'title': 'كتاب اختبار الشاملة الرابعة'}], 'title': 'كتاب اختبار الشاملة الرابعة'}]
+OK   imported into own library ['كتاب اختبار الشاملة الرابعة']
+OWN BOOKS ['بحث وورد تجريبي', 'كتاب إيباب تجريبي', 'كتاب اختبار الشاملة الرابعة', 'كتاب تجريبي للمكتبة']
+OK   clip saved 
+SHOT s01-main.png
+SHOT s02-ctr-own.png
+SHOT s03-ctr-s4.png
+SHOT s04-reader-s4.png
+SHOT s05-reader-own.png
+SHOT s06-search.png
+SHOT s07-results.png
+SHOT s08-hit-open.png
+SHOT s09-results-s4.png
+SHOT s10-options-look.png
+SHOT s11-options-font.png
+SHOT s12-options-paths.png
+SHOT s13-export.png
+SHOT s14-clip.png
+SHOT s15-import.png
+SHOT s16-cascade.png
+SHOT s17-menu-screens.png
+SHOT s18-night.png
+SHOT s19-emerald.png
+SHOT s20-ximport.png
+SHOT s21-xsearch.png
+SHOT s22-small-screen.png
+JS ERRORS []
+OK   no js errors []
+ALL OK
