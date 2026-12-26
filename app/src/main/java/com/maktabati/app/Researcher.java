@@ -335,6 +335,30 @@ final class Researcher {
 
     static void forget() { CONNS.clear(); }
 
+    /**
+     * البحث في فهرس الشاملة الكامل (shamela.ws) عبر خادمها المفتوح، احتياطًا لما يغيب عن فهرس تراث المحلي
+     * (مثل «سبيل الرشاد» للهلالي رقم 30197). byAuthor: يطابق اسم المؤلف وبيانات الكتاب. يعيد {book_id، book_name، author_name، category}.
+     */
+    static JSONArray shamelaFind(String q, boolean byAuthor) throws Exception {
+        JSONObject srv = new JSONObject().put("id", "shamela").put("name", "المكتبة الشاملة").put("url", "https://qurangallery.com/mcp/").put("key", "");
+        Conn c = conn(srv);
+        JSONObject args = new JSONObject().put("query", q).put("type", "book").put("match", byAuthor ? "text" : "name")
+                .put("limit", byAuthor ? 100 : 20).put("response_format", "json");
+        String t = resultText(callTool(c, "shamela_find", args));
+        int i = t.indexOf('{');
+        if (i < 0) return new JSONArray();
+        JSONObject r = new JSONObject(t.substring(i));
+        JSONArray out = r.optJSONArray("results");
+        if (out == null) out = r.optJSONArray("books");
+        if (!byAuthor && (out == null || out.length() < 3)) { // الاسم بالتقريب لم يكفِ: كلمات العنوان
+            args.put("match", "text").put("limit", 40);
+            String t2 = resultText(callTool(c, "shamela_find", args));
+            int k = t2.indexOf('{');
+            if (k >= 0) { JSONArray more = new JSONObject(t2.substring(k)).optJSONArray("results"); if (more != null) { if (out == null) out = new JSONArray(); for (int m = 0; m < more.length(); m++) out.put(more.get(m)); } }
+        }
+        return out == null ? new JSONArray() : out;
+    }
+
     private static void init(Conn c) throws Exception {
         JSONObject p = new JSONObject().put("protocolVersion", "2025-03-26")
                 .put("capabilities", new JSONObject())

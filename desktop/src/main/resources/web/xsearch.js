@@ -205,7 +205,7 @@ async function xsFetch(st, q, pg) {
     }
     else {
       let u = "x/turath/books?q=" + encodeURIComponent(q); if (f.cat) u += "&cat=" + f.cat.id; if (f.author) u += "&author=" + f.author.id;
-      (await api(u)).forEach(b => items.push({ title: b.name, sub: b.author + "  •  " + b.cat + "  •  " + arNum(b.pages) + " صفحة", open: () => turathBookDlg(b, src === "shamela" ? "المكتبة الشاملة" : "تراث") }));
+      (await api(u)).forEach(b => items.push({ title: b.name, sub: b.author + "  •  " + b.cat + (b.pages ? "  •  " + arNum(b.pages) + " صفحة" : ""), open: () => turathBookDlg(b, src === "shamela" ? "المكتبة الشاملة" : "تراث") }));
     }
     total = arNum(items.length) + (items.length >= 120 ? "+" : "") + " نتيجة";
   } else if (src === "golden" && mode === "content") {
@@ -353,7 +353,7 @@ async function xImport(src, book, title, author) {
   await api("x/import/turath", Object.assign({ id: +book, title, author: author || "", via: src === "sh" ? "المكتبة الشاملة" : src === "gs" ? "الشاملة الذهبية" : "تراث" }, c)); watchJobs(); toast("يُنزَّل ويُستورد بفهرسه…");
 }
 function turathBookDlg(b, via) {
-  const d = modal(`<h3>${esc(b.name)}</h3><div style="line-height:2">المؤلف: <b>${esc(b.author)}</b><br>القسم: ${esc(b.cat)}<br>${arNum(b.pages)} صفحة${b.pdf ? " • له نسخة مصوّرة" : ""}</div>
+  const d = modal(`<h3>${esc(b.name)}</h3><div style="line-height:2">المؤلف: <b>${esc(b.author)}</b><br>القسم: ${esc(b.cat)}<br>${b.pages ? arNum(b.pages) + " صفحة" : "عدد الصفحات يظهر بعد التنزيل"}${b.pdf ? " • له نسخة مصوّرة" : ""}</div>
     <div class="acts"><button class="btn pri" id="ti">${ic("import")} استيراد إلى مكتبتي (بفهرسه)</button><button class="btn" id="ts">🔎 البحث فيه</button><button class="btn" id="tr">قراءته هنا</button><button class="btn" id="tw">صفحته في الموقع</button><button class="btn" id="tn">إغلاق</button></div>`);
   $("#ti", d).onclick = async () => { closeModal(); const c = await chooseCat(b.cat); if (c == null) return; await api("x/import/turath", Object.assign({ id: b.id, title: b.name, author: b.author.replace(/\s*\(ت.*\)$/, ""), via }, c)); watchJobs(); toast("يُنزَّل ويُستورد…"); };
   $("#ts", d).onclick = () => { closeModal(); const t = xTab(); if (t) { t.data.src = "turath"; t.xsetBook(b.id, b.name); } };

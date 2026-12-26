@@ -35,7 +35,9 @@ public final class BokWriter {
         public String title = "", betaka = "", author = "", authorInfo = "";
     }
 
-    static final int P = 2048, TB = 68, TT = 12308, TM = 27;
+    static final int P = 2048;
+    /** أرقام صفحات تعريف الجداول تُقرأ من القالب نفسه (القالب الصغير والكبير يختلفان) */
+    private int TB = 68, TT = 12308, TM = 27;
 
     /** بصمة الشاملة 3.65: أسطر النص (nass) تُفصل بـ CR وحده، لا بـ CRLF (البطاقة Betaka وحدها بـ CRLF) */
     public static String shamelaLines(String s) {
@@ -258,6 +260,57 @@ public final class BokWriter {
         }
     }
 
+    /**
+     * القالب الصغير أولًا (من كتاب صدّرته الشاملة 3.65 نفسها، 108 صفحات): يخرج الكتاب بحجم نصه كما تصدّر الشاملة.
+     * فإن لم يتسع لكتاب ضخم جدًّا رجعنا إلى القالب الكبير.
+     */
+    public static byte[] build(byte[] small, byte[] big, Data data, int newId) {
+        return build(small, () -> big, data, newId);
+    }
+
+    /** القالب الكبير لا يُحمَّل (نحو 25 ميغا في الذاكرة) إلا إن لم يتسع الصغير */
+    public static byte[] build(byte[] small, java.util.concurrent.Callable<byte[]> big, Data data, int newId) {
+        if (small != null) {
+            try { return build(small, data, newId); }
+            catch (IllegalStateException full) { if (big == null) throw full; }
+        }
+        try { return build(big.call(), data, newId); }
+        catch (RuntimeException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    /** أرقام صفحات تعريف الجداول من MSysObjects: الاسم ← الرقم */
+    private Map<String, Integer> catalog() {
+        Map<String, Integer> m = new HashMap<>();
+        Tdef t = tdef(2);
+        for (int n : pagesOf(2))
+            for (int[] row : rows(n)) {
+                if ((u16(n * P + 10 + 2 * row[0]) & 0xC000) != 0) continue;
+                Map<String, byte[]> r = decodeRow(rowBytes(n, row), t);
+                byte[] id = r.get("Id"), name = r.get("Name"), type = r.get("Type");
+                if (id == null || name == null || type == null || (type[0] & 0xff) != 1) continue;
+                m.put(new String(name, CP), (id[0] & 0xff) | (id[1] & 0xff) << 8 | (id[2] & 0xff) << 16);
+            }
+        return m;
+    }
+
+    /** يعلّم صفحة أنها من صفحات الجدول في خريطة استعماله (مضمّنة أو بصفحات خرائط) */
+    private void markUsed(int um, int page) {
+        int pg = um >>> 8, o = mapRow(um);
+        int[] row = rows(pg).get(um & 255);
+        int rl = row[2] - row[1];
+        if (u8(o) == 0) {
+            int start = u32(o + 1), k = page - start;
+            if (k < 0 || k >= (rl - 5) * 8) throw new IllegalStateException("خريطة الصفحات المضمّنة لا تتسع");
+            d[o + 5 + k / 8] |= 1 << (k % 8);
+        } else {
+            int per = (P - 4) * 8, idx = page / per, ref = 1 + idx * 4 + 4 <= rl ? u32(o + 1 + idx * 4) : 0;
+            if (ref == 0) throw new IllegalStateException("خريطة الصفحات لا تتسع");
+            int k = page % per;
+            d[ref * P + 4 + k / 8] |= 1 << (k % 8);
+        }
+    }
+
     /** يبني الكتاب ويعيد بايتات ملف .bok */
     public static byte[] build(byte[] template, Data data, int newId) {
         BokWriter w = new BokWriter(Arrays.copyOf(template, template.length + P * 256));
@@ -266,9 +319,16 @@ public final class BokWriter {
     }
 
     private byte[] run(Data data, int newId) {
+        for (Map.Entry<String, Integer> e : catalog().entrySet()) {
+            String n = e.getKey();
+            if (n.equals("Main")) TM = e.getValue();
+            else if (n.matches("b\\d{5}")) TB = e.getValue();
+            else if (n.matches("t\\d{5}")) TT = e.getValue();
+        }
         Tdef tb = tdef(TB), tt = tdef(TT), tm = tdef(TM);
-        int[] r0 = rows(67).get(0);
-        byte[] mrow0 = Arrays.copyOfRange(d, 67 * P + r0[1], 68 * P);
+        int mainPage = pagesOf(TM).get(0);
+        int[] r0 = rows(mainPage).get(0);
+        byte[] mrow0 = Arrays.copyOfRange(d, mainPage * P + r0[1], mainPage * P + r0[2]);
         String OLD = String.valueOf(ByteBuffer.wrap(decodeRow(mrow0, tm).get("BkId")).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
         String NEW = String.valueOf(newId);
         if (NEW.length() != 5 || OLD.length() != 5) throw new IllegalArgumentException("رقم الكتاب يجب أن يكون من خمسة أرقام");
@@ -279,7 +339,9 @@ public final class BokWriter {
         for (int n : tpages) setPage(n, emptyPage(tagT));
         for (int n : lpages) setPage(n, emptyPage(tagL));
         Map<String, byte[]> v = new HashMap<>();
-        v.put("id", L1(1)); v.put("nass", memoHdr(5, 0x40, 0)); v.put("part", cat(memoHdr(1, 0x80, 0), new byte[]{'1'})); v.put("page", L1(1)); v.put("hno", null);
+        int maxPart = 1; // طول أطول جزء يحدد طول الصف، فيُحسب عدد الصفوف في الصفحة بدقة
+        for (Page pg : data.pages) if (pg.part != null) maxPart = Math.max(maxPart, Math.min(60, enc(pg.part).length));
+        v.put("id", L1(1)); v.put("nass", memoHdr(5, 0x40, 0)); v.put("part", cat(memoHdr(maxPart, 0x80, 0), new byte[maxPart])); v.put("page", L1(1)); v.put("hno", null);
         int bsz = encodeRow(v, tb).length;
         v.clear(); v.put("id", L1(1)); v.put("tit", memoHdr(5, 0x40, 0)); v.put("lvl", new byte[]{1}); v.put("sub", new byte[]{0});
         int tsz = encodeRow(v, tt).length;
@@ -289,17 +351,10 @@ public final class BokWriter {
         List<Integer> newt = new ArrayList<>(), newb = new ArrayList<>();
         for (int k = 0; k < needT; k++) newt.add(E + k);
         for (int k = 0; k < needB; k++) newb.add(E + needT + k);
-        for (int p : newt) if (p < 12304 || p >= 13328) throw new IllegalStateException("الفهرس أكبر مما يتسع له القالب");
-        for (int p : newb) if (p >= 16352) throw new IllegalStateException("الكتاب أكبر مما يتسع له القالب (نحو ٧٠ ألف صفحة)");
         for (int k = 0; k < needT; k++) appendPage(emptyPage(tagT));
         for (int k = 0; k < needB; k++) appendPage(emptyPage(tagB));
-        // خرائط الاستعمال
-        int o = mapRow(tdef(TB).umap); int bm = u32(o + 1);
-        for (int p : newb) d[bm * P + 4 + p / 8] |= 1 << (p % 8);
-        o = mapRow(tdef(TT).umap); int start = u32(o + 1);
-        for (int p : newt) { int k = p - start; d[o + 5 + k / 8] |= 1 << (k % 8); }
-        int[] g = rows(1).get(0);
-        for (int i = 0; i < g[2] - g[1]; i++) for (int bit = 0; bit < 8; bit++) if (i * 8 + bit >= E) d[P + g[1] + i] &= ~(1 << bit);
+        for (int p : newb) markUsed(tb.umap, p);
+        for (int p : newt) markUsed(tt.umap, p);
         LV = new PW(lpages, tagL, true);
         List<Integer> bp = new ArrayList<>(bpages); bp.addAll(newb);
         PW BW = new PW(bp, tagB, false);
@@ -334,7 +389,14 @@ public final class BokWriter {
             int off = u16(pg * P + 10 + 2 * rn) & 0x0fff;
             w32(pg * P + off, next);
         }
-        List<Integer> mp = new ArrayList<>(); mp.add(67);
+        // خريطة الصفحات الحرة العامة (الصفحة 1): ما أضفناه من صفحات لم يعد حرًّا
+        int[] g = rows(1).get(0);
+        int go = P + g[1], gl = g[2] - g[1];
+        if (u8(go) == 0) {
+            int gstart = u32(go + 1);
+            for (int p = E; p < pages(); p++) { int k = p - gstart; if (k >= 0 && k < (gl - 5) * 8) d[go + 5 + k / 8] &= ~(1 << (k % 8)); }
+        }
+        List<Integer> mp = new ArrayList<>(); mp.add(mainPage);
         PW MP = new PW(mp, L1(TM), false); MP.add(mrow); MP.flush();
         w32(TB * P + 0x0c, nb); w32(TT * P + 0x0c, nt); w32(TM * P + 0x0c, 1);
         // أسماء الجداول في MSysObjects

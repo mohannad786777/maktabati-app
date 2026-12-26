@@ -98,6 +98,18 @@ final class DeskMore {
 
     // ================================================================== التصدير إلى الشاملة القديمة
     private static byte[] template;
+    private static byte[] small;
+    /** القالب الصغير: من كتاب صدّرته الشاملة 3.65 نفسها (يخرج الكتاب بحجم نصه)، وجداول النص والفهرس بأنواع أعمدة القالب الكبير */
+    static synchronized byte[] small() throws Exception {
+        if (small == null) try (InputStream in = DeskMore.class.getResourceAsStream("/bok/template_small.bok.gz")) { small = BokWriter.template(in); }
+        return small;
+    }
+
+    /** بناء البوك: القالب الصغير أولًا، والكبير للكتب الضخمة جدًّا */
+    static byte[] buildBok(BokWriter.Data d, int id) throws Exception {
+        return BokWriter.build(small(), DeskMore::template, d, id);
+    }
+
     static synchronized byte[] template() throws Exception {
         if (template == null) try (InputStream in = DeskMore.class.getResourceAsStream("/bok/template.bok.gz")) { template = BokWriter.template(in); }
         return template;
@@ -149,7 +161,7 @@ final class DeskMore {
             bet.append("صُدّر من «مكتبتي الشاملة».");
             d.betaka = bet.toString();
             File out = unique(new File(dir, DeskApi.safeName(d.title) + ".bok"));
-            Files.write(out.toPath(), BokWriter.build(template(), d, bkid));
+            Files.write(out.toPath(), buildBok(d, bkid));
             files.put(new JSONObject().put("path", out.getAbsolutePath()).put("bkid", bkid).put("pages", d.pages.size()).put("toc", d.toc.size()));
         } else {
             for (int k = 0; k < ids.length(); k++) {
@@ -166,7 +178,7 @@ final class DeskMore {
                 if (withToc) for (Book.Toc t : Desk.db.toc(id)) d.toc.add(new BokWriter.Toc(Math.max(0, t.page) + 1, t.title, Math.max(1, t.level)));
                 int this_id = k == 0 ? bkid : nextBkId();
                 File out = unique(new File(dir, DeskApi.safeName(r.title) + ".bok"));
-                Files.write(out.toPath(), BokWriter.build(template(), d, this_id));
+                Files.write(out.toPath(), buildBok(d, this_id));
                 files.put(new JSONObject().put("path", out.getAbsolutePath()).put("bkid", this_id).put("pages", d.pages.size()).put("toc", d.toc.size()));
             }
         }
@@ -950,6 +962,26 @@ final class DeskMore {
             if (!k.isEmpty()) { TA a = tAuthors.get(b.author); String hay = byAuthor ? (a == null ? "" : a.key) : Arabic.indexForm(b.name); if (!allIn(hay, k)) continue; }
             out.put(new JSONObject().put("id", b.id).put("name", b.name).put("author", aLine(b.author)).put("authorId", b.author).put("cat", tCatsM.getOrDefault(b.cat, "")).put("pages", b.pages).put("pdf", b.pdf));
             if (out.length() >= 300) break;
+        }
+        // فهرس تراث المحلي ينقصه بعض كتب الشاملة: نكمل من فهرس الشاملة الكامل، والكتاب يُنزَّل من تراث برقمه نفسه
+        if ((!k.isEmpty() || au > 0) && out.length() < 300) {
+            try {
+                java.util.Set<Integer> have = new java.util.HashSet<>();
+                for (int i = 0; i < out.length(); i++) have.add(out.getJSONObject(i).getInt("id"));
+                TA a = au > 0 ? tAuthors.get(au) : null;
+                String query = a != null ? a.name : q.getOrDefault("q", "");
+                JSONArray r = Researcher.shamelaFind(query, a != null || byAuthor);
+                for (int i = 0; i < r.length(); i++) {
+                    JSONObject x = r.getJSONObject(i);
+                    int id = x.optInt("book_id", x.optInt("id"));
+                    if (id <= 0 || !have.add(id)) continue;
+                    String an = x.optString("author_name", x.optString("author"));
+                    if (a != null && !allIn(Arabic.indexForm(an), a.key)) continue; // كتب هذا المؤلف وحده
+                    if (cat > 0 && !x.optString("category").equals(tCatsM.getOrDefault(cat, ""))) continue;
+                    out.put(new JSONObject().put("id", id).put("name", x.optString("book_name", x.optString("name"))).put("author", an).put("authorId", au)
+                            .put("cat", x.optString("category")).put("pages", 0).put("pdf", false).put("via", "shamela"));
+                }
+            } catch (Exception ignored) { }
         }
         return out;
     }

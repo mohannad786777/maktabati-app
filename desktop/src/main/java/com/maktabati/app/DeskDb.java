@@ -330,6 +330,58 @@ final class DeskDb {
         });
     }
 
+    // ------------------------------------------------------------------ تحرير بنية الكتاب («الشاملة المتجددة»: شاشة تحرير الكتاب)
+    void setLabel(long book, int pno, String part, String page) {
+        exec("UPDATE pages SET part = ?, page = ? WHERE book = ? AND pno = ?", part, page, book, pno);
+    }
+
+    /** يدرج صفحات عند الموضع at فتتأخر ما بعدها (ومعها العناوين والعلامات والتعليقات) */
+    void insertPages(long book, int at, List<Book.Page> pages) {
+        if (pages.isEmpty()) return;
+        int n = pages.size();
+        tx(() -> {
+            for (String s : new String[]{"UPDATE pages SET pno = pno + ? WHERE book = ? AND pno >= ?", "UPDATE toc SET pno = pno + ? WHERE book = ? AND pno >= ?",
+                    "UPDATE marks SET pno = pno + ? WHERE book = ? AND pno >= ?", "UPDATE notes SET pno = pno + ? WHERE book = ? AND pno >= ?"})
+                try (PreparedStatement p = prep(w, s, n, book, at)) { p.executeUpdate(); } catch (SQLException e) { if (!s.contains("notes")) throw e; }
+            try (PreparedStatement sp = w.prepareStatement("INSERT INTO pages(book, pno, part, page, body, foot) VALUES(?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+                 PreparedStatement sf = w.prepareStatement("INSERT INTO fts(docid, b, f) VALUES(?,?,?)")) {
+                for (int i = 0; i < n; i++) {
+                    Book.Page pg = pages.get(i);
+                    sp.setLong(1, book); sp.setInt(2, at + i); sp.setString(3, pg.part); sp.setString(4, pg.page); sp.setString(5, pg.body); sp.setString(6, pg.foot);
+                    sp.executeUpdate();
+                    long rid;
+                    try (ResultSet k = sp.getGeneratedKeys()) { k.next(); rid = k.getLong(1); }
+                    sf.setLong(1, rid); sf.setString(2, Arabic.ftsForm(pg.body)); sf.setString(3, Arabic.ftsForm(pg.foot)); sf.executeUpdate();
+                }
+            }
+            try (PreparedStatement p = prep(w, "UPDATE books SET pages = (SELECT COUNT(*) FROM pages WHERE book = ?) WHERE id = ?", book, book)) { p.executeUpdate(); }
+        });
+    }
+
+    /** يحذف صفحة فتتقدم ما بعدها؛ عناوينها تنتقل إلى الصفحة التي تليها (أو التي قبلها إن كانت الأخيرة) */
+    void deletePage(long book, int pno) {
+        tx(() -> {
+            long rid = -1;
+            try (PreparedStatement p = prep(w, "SELECT id FROM pages WHERE book = ? AND pno = ?", book, pno); ResultSet rs = p.executeQuery()) { if (rs.next()) rid = rs.getLong(1); }
+            if (rid < 0) return;
+            int total = (int) count("SELECT COUNT(*) FROM pages WHERE book = ?", book);
+            try (PreparedStatement p = prep(w, "DELETE FROM fts WHERE docid = ?", rid)) { p.executeUpdate(); }
+            try (PreparedStatement p = prep(w, "DELETE FROM pages WHERE id = ?", rid)) { p.executeUpdate(); }
+            boolean last = pno >= total - 1;
+            for (String s : new String[]{"UPDATE pages SET pno = pno - 1 WHERE book = ? AND pno > ?", "UPDATE toc SET pno = pno - 1 WHERE book = ? AND pno > ?",
+                    "UPDATE marks SET pno = pno - 1 WHERE book = ? AND pno > ?", "UPDATE notes SET pno = pno - 1 WHERE book = ? AND pno > ?"})
+                try (PreparedStatement p = prep(w, s, book, pno)) { p.executeUpdate(); } catch (SQLException e) { if (!s.contains("notes")) throw e; }
+            if (last && pno > 0) try (PreparedStatement p = prep(w, "UPDATE toc SET pno = ? WHERE book = ? AND pno = ?", pno - 1, book, pno)) { p.executeUpdate(); }
+            try (PreparedStatement p = prep(w, "UPDATE books SET pages = (SELECT COUNT(*) FROM pages WHERE book = ?) WHERE id = ?", book, book)) { p.executeUpdate(); }
+        });
+    }
+
+    /** الترقيم الآلي: أرقام الصفحات من الموضع from تصاعديًّا بدءًا من start (اختياريًّا الجزء) */
+    void renumber(long book, int from, int to, int start, String part) {
+        if (part == null) exec("UPDATE pages SET page = CAST(pno - ? + ? AS TEXT) WHERE book = ? AND pno >= ? AND pno <= ?", from, start, book, from, to);
+        else exec("UPDATE pages SET page = CAST(pno - ? + ? AS TEXT), part = ? WHERE book = ? AND pno >= ? AND pno <= ?", from, start, part, book, from, to);
+    }
+
     // ------------------------------------------------------------------ البحث
     /** {معرّف الصف، الكتاب، ترتيب الصفحة} */
     List<long[]> search(String ftsQuery, String bookFilter, int limit) {

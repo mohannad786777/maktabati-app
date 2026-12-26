@@ -207,3 +207,14 @@ pre.rep { white-space: pre-wrap; direction: ltr; text-align: left; font: 11.5px/
 /* ما خلفيته فاتحة دائمًا يبقى نصه داكنًا في كل الهيئات */
 .pane, .tabbody, .tab, #modal .dlg .dbody, .th, fieldset, .srcsel { color: #222; }
 .srcsel { background: #F6F1E2; }
+
+/* نتائج البحث بهيئة الشاملة: جدول تحت النص */
+table.rt th { position: sticky; top: 0; background: linear-gradient(#FBF8EE, #E6DDC4); border: 1px solid #C9BFA4; padding: 2px 6px; font-weight: normal; color: #333; }
+table.rt td { border-bottom: 1px solid #EEE7D3; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
+table.rt td.rs { font-family: var(--tfont); font-size: 15px; white-space: nowrap; }
+table.rt td.rs b { color: #D00000; font-weight: normal; }
+table.rt tr:hover td { background: #FFF6D8; }
+table.rt tr.on td { background: #2F5FA8; color: #fff; }
+table.rt tr.on td.rs b { color: #FFE45C; }
+.pagetext mark.red { background: none; color: #E00000; }
+.mi { font-weight: normal; }

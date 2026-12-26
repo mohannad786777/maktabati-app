@@ -2,7 +2,7 @@
 plugins { id 'application' }
 
 group = 'com.maktabati'
-version = '2026.12.26.1'
+version = '2026.12.26.2'
 
 java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 } // لوسين 10 (فهارس الشاملة 4) يطلب جافا 21
 

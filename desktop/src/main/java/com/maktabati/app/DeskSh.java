@@ -118,7 +118,28 @@ final class DeskSh {
                 return true;
             }
             case "import": Desk.json(ex, DeskApi.ok().put("job", importExt(Desk.body(ex)))); return true;
-            case "export": Desk.json(ex, export(Desk.body(ex))); return true;
+            case "export": { // في الخلفية مع التقدم، فلا تتوقف الواجهة مع الكتب الكبيرة؛ wait للاختبارات
+                JSONObject b = Desk.body(ex);
+                if (b.optBoolean("wait")) { Desk.json(ex, export(b, null)); return true; }
+                JSONArray ids = b.optJSONArray("ids");
+                int n = ids == null ? 1 : ids.length();
+                DeskApi.Job j = new DeskApi.Job("export", "تصدير " + (n > 1 ? n + " كتب" : "كتاب") + " • " + b.optString("fmt", "bok").toUpperCase(Locale.ROOT));
+                j.status = "في الانتظار…";
+                POOL.submit(() -> {
+                    try {
+                        JSONObject r = export(b, j);
+                        JSONArray fs = r.getJSONArray("files");
+                        for (int i = 0; i < fs.length(); i++) j.item(fs.getJSONObject(i).put("file", fs.getJSONObject(i).getString("name")));
+                        j.status = "انتهى";
+                    } catch (Throwable e) {
+                        j.item(new JSONObject().put("file", "التصدير").put("error", e.getMessage() == null ? e.toString() : e.getMessage()));
+                        j.status = "تعذر";
+                    }
+                    j.done();
+                });
+                Desk.json(ex, DeskApi.ok().put("job", j.id));
+                return true;
+            }
             case "outdir/pick": {
                 List<File> f = DeskNative.pickFiles(true);
                 if (!f.isEmpty()) Desk.prefs.put("sh_out", f.get(0).getAbsolutePath());
@@ -139,6 +160,28 @@ final class DeskSh {
                 Desk.json(ex, DeskApi.ok());
                 return true;
             }
+            // ---------------------------------------------------------- شاشة تحرير الكتاب (كتب مكتبة البرنامج)
+            case "edit/label": { JSONObject b = Desk.body(ex); Desk.db.setLabel(b.getLong("book"), b.getInt("pno"), b.optString("part"), b.optString("page")); Desk.json(ex, DeskApi.ok()); return true; }
+            case "edit/insert": {
+                JSONObject b = Desk.body(ex);
+                JSONArray a = b.getJSONArray("pages");
+                List<Book.Page> l = new ArrayList<>();
+                for (int i = 0; i < a.length(); i++) { JSONObject x = a.getJSONObject(i); l.add(new Book.Page(x.optString("part"), x.optString("page"), x.optString("body"), x.optString("foot"))); }
+                Desk.db.insertPages(b.getLong("book"), b.getInt("at"), l);
+                Desk.json(ex, DeskApi.ok().put("pages", Desk.db.book(b.getLong("book")).pages));
+                return true;
+            }
+            case "edit/delete": { JSONObject b = Desk.body(ex); Desk.db.deletePage(b.getLong("book"), b.getInt("pno")); Desk.json(ex, DeskApi.ok().put("pages", Desk.db.book(b.getLong("book")).pages)); return true; }
+            case "edit/renumber": {
+                JSONObject b = Desk.body(ex);
+                long id = b.getLong("book");
+                int to = b.optInt("to", Desk.db.book(id).pages - 1);
+                Desk.db.renumber(id, b.getInt("from"), to, b.getInt("start"), b.has("part") && !b.optString("part").isEmpty() ? b.optString("part") : null);
+                Desk.json(ex, DeskApi.ok());
+                return true;
+            }
+            case "edit/find": Desk.json(ex, editFind(Desk.body(ex))); return true;
+            case "edit/replace": Desk.json(ex, editReplace(Desk.body(ex))); return true;
             case "sysfonts": {
                 JSONArray a = new JSONArray();
                 try {
@@ -151,6 +194,63 @@ final class DeskSh {
             }
             default: return false;
         }
+    }
+
+    /** نمط بحث يتجاوز التشكيل والتطويل (واختلاف الهمزات إن طُلب)، وأول السطر اختياريًّا */
+    static java.util.regex.Pattern findPattern(JSONObject o) {
+        String q = o.getString("q");
+        boolean loose = o.optBoolean("loose", true), punct = o.optBoolean("punct", false), bol = o.optBoolean("bol", false), regex = o.optBoolean("regex", false);
+        StringBuilder r = new StringBuilder(bol ? "(?m)^\\s*" : "");
+        if (regex) r.append(q);
+        else for (int i = 0; i < q.length(); i++) {
+            char c = q.charAt(i);
+            if (Character.isWhitespace(c)) { r.append(punct ? "[\\s\\p{P}]+" : "\\s+"); continue; }
+            if (loose && "اأإآٱ".indexOf(c) >= 0) r.append("[اأإآٱ]");
+            else if (loose && (c == 'ي' || c == 'ى')) r.append("[يى]");
+            else if (loose && (c == 'ه' || c == 'ة')) r.append("[هة]");
+            else r.append(java.util.regex.Pattern.quote(String.valueOf(c)));
+            if (loose) r.append("[\\u064B-\\u0652\\u0670\\u0640]*");
+        }
+        if (o.optBoolean("nextWord")) r.append("\\s*\\S*");
+        return java.util.regex.Pattern.compile(r.toString());
+    }
+
+    /** البحث عن التالي في الكتاب (F4): من الصفحة from (بعد الموضع pos فيها) */
+    static JSONObject editFind(JSONObject o) {
+        long id = o.getLong("book");
+        int n = Desk.db.book(id).pages, from = Math.max(0, o.optInt("from", 0)), pos = o.optInt("pos", 0);
+        java.util.regex.Pattern pt = findPattern(o);
+        boolean foot = o.optBoolean("foot", true);
+        for (int k = 0; k < n; k++) {
+            int pno = (from + k) % n;
+            Book.Page pg = Desk.db.page(id, pno);
+            String t = pg.body + (foot && !pg.foot.isEmpty() ? "\n__________\n" + pg.foot : "");
+            java.util.regex.Matcher m = pt.matcher(t);
+            if (m.find(k == 0 ? Math.min(pos, t.length()) : 0)) return new JSONObject().put("found", true).put("pno", pno).put("start", m.start()).put("end", m.end()).put("wrapped", from + k >= n);
+        }
+        return new JSONObject().put("found", false);
+    }
+
+    /** الاستبدال في الكتاب كله (مع نسخة للتراجع لكل صفحة تتغير) */
+    static JSONObject editReplace(JSONObject o) {
+        long id = o.getLong("book");
+        int n = Desk.db.book(id).pages, changed = 0, count = 0;
+        java.util.regex.Pattern pt = findPattern(o);
+        String rep = o.optString("repl", "");
+        boolean foot = o.optBoolean("foot", true);
+        for (int pno = 0; pno < n; pno++) {
+            Book.Page pg = Desk.db.page(id, pno);
+            java.util.regex.Matcher mb = pt.matcher(pg.body), mf = pt.matcher(pg.foot);
+            int cb = 0, cf = 0;
+            while (mb.find()) cb++;
+            if (foot) while (mf.find()) cf++;
+            if (cb + cf == 0) continue;
+            String nb = cb > 0 ? pt.matcher(pg.body).replaceAll(java.util.regex.Matcher.quoteReplacement(rep)) : pg.body;
+            String nf = cf > 0 ? pt.matcher(pg.foot).replaceAll(java.util.regex.Matcher.quoteReplacement(rep)) : pg.foot;
+            Desk.db.savePage(id, pno, nb, nf);
+            changed++; count += cb + cf;
+        }
+        return DeskApi.ok().put("pages", changed).put("count", count);
     }
 
     // ------------------------------------------------------------------ المسارات
@@ -819,7 +919,7 @@ final class DeskSh {
                     j.status = head + "قراءة الكتاب…";
                     Lib l = lib(src);
                     Ext e = l.load(id);
-                    long c = cat;
+                    long c = cat == -2 ? Desk.db.pendingCat() : cat;
                     if (c < 0) {
                         String cn = e.cat == null || e.cat.isEmpty() ? (src.equals("s4") ? "الشاملة 4" : "الشاملة 3.65") : e.cat;
                         c = Desk.db.catByName(cn);
@@ -841,6 +941,7 @@ final class DeskSh {
     // ------------------------------------------------------------------ التصدير بالخيارات
     static File outDir() {
         String p = Desk.prefs.getString("sh_out", "");
+        if (!Desk.SH && p.isEmpty()) return DeskMore.outDir(null); // «مكتبتي الشاملة»: مجلد التصدير المعتاد فيها
         File d = p.isEmpty() ? new File(new File(System.getProperty("user.home"), "Documents"), "الشاملة المتجددة - الصادر") : new File(p);
         //noinspection ResultOfMethodCallIgnored
         d.mkdirs();
@@ -852,8 +953,10 @@ final class DeskSh {
         return ext(src, id).book;
     }
 
-    /** {src, id | ids, fmt: bok|epub|docx|doc|html|txt, tash, foot, toc, combine} */
-    static JSONObject export(JSONObject o) throws Exception {
+    static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "sh-export"); t.setDaemon(true); return t; });
+
+    /** {src, id | ids, fmt: bok|epub|docx|doc|html|txt, tash, foot, toc} */
+    static JSONObject export(JSONObject o, DeskApi.Job j) throws Exception {
         String src = o.optString("src", "own");
         String fmt = o.optString("fmt", "bok");
         boolean tash = o.optBoolean("tash", true), foot = o.optBoolean("foot", true), toc = o.optBoolean("toc", true);
@@ -862,7 +965,10 @@ final class DeskSh {
         JSONArray files = new JSONArray();
         File dir = outDir();
         for (int k = 0; k < ids.length(); k++) {
+            String head = ids.length() > 1 ? (k + 1) + " من " + ids.length() + " • " : "";
+            if (j != null) { if (j.cancel) break; j.status = head + "قراءة الكتاب…"; }
             Book b0 = loadAny(src, ids.getLong(k));
+            if (j != null) j.status = head + b0.title + " — كتابة " + b0.pages.size() + " صفحة…";
             Book b = new Book();
             b.title = b0.title; b.author = b0.author == null ? "" : b0.author; b.info = b0.info == null ? "" : b0.info;
             for (Book.Page p : b0.pages) {
@@ -888,7 +994,7 @@ final class DeskSh {
                             d.pages.add(new BokWriter.Page(DeskMore.nass(p, foot ? "keep" : "none"), p.part.isEmpty() ? "1" : p.part, DeskMore.pageNum(p.page, i)));
                         }
                         for (Book.Toc t : b.toc) d.toc.add(new BokWriter.Toc(t.page + 1, t.title, Math.max(1, Math.min(9, t.level))));
-                        os.write(BokWriter.build(DeskMore.template(), d, DeskMore.nextBkId()));
+                        os.write(DeskMore.buildBok(d, DeskMore.nextBkId()));
                         break;
                     }
                     case "epub": {

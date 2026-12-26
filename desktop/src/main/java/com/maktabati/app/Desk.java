@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 public final class Desk {
     private Desk() { }
 
-    static final String VERSION = "2026.12.26.1";
+    static final String VERSION = "2026.12.26.2";
     static int PORT = 47813;
     /** «الشاملة المتجددة»: برنامج ثانٍ مستقل (منفذ ومجلد بيانات ونافذة خاصة به) بواجهة الشاملة 3.65 على النواة نفسها */
     static boolean SH;

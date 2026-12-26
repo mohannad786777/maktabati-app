@@ -11,7 +11,8 @@ async function exportDialog(ids) {
     <div class="col" style="gap:10px">
       <div class="row"><span>الصيغة:</span><div class="seg" id="ef">${[["bok", "الشاملة القديمة (bok)"], ["epub", "EPUB"], ["doc", "Word"], ["pdf", "PDF"], ["html", "HTML"], ["txt", "نص TXT"]].map(([k, l]) => `<div data-f="${k}">${l}</div>`).join("")}</div></div>
       <div class="row"><span>الحواشي:</span><div class="seg" id="eft"><div data-v="1">مع الحواشي</div><div data-v="0">بدون حواشٍ</div></div>
-        <span style="margin-inline-start:12px">الفهرس:</span><div class="seg" id="etc"><div data-v="1">بالفهرس</div><div data-v="0">بدون فهرس</div></div></div>
+        <span style="margin-inline-start:12px">الفهرس:</span><div class="seg" id="etc"><div data-v="1">بالفهرس</div><div data-v="0">بدون فهرس</div></div>
+        <span style="margin-inline-start:12px">التشكيل:</span><div class="seg" id="ets"><div data-v="1">بالتشكيل</div><div data-v="0">بدون تشكيل</div></div></div>
       <div id="ebok" class="card" style="display:none;line-height:2">
         ${many ? `<label class="ck"><input type="radio" name="ecm" value="1" checked> اجمعها في كتاب واحد (كل كتاب جزء مستقل بترقيمه، وفرع في الفهرس الشجري)</label><br><label class="ck"><input type="radio" name="ecm" value="0"> كل كتاب في ملف مستقل</label>
         <div class="row" id="ecmt"><span>عنوان الكتاب الجامع:</span><input class="in grow" id="etit" value="مجموعة كتب"><span>المؤلف:</span><input class="in" id="eau" style="width:200px" value="${esc(first.author || "")}"></div>` : ""}
@@ -19,17 +20,19 @@ async function exportDialog(ids) {
         <div class="muted small">الملف بصيغة الشاملة 3.65 الأصلية (Access 97، ترميز Windows-1256)، مبني على قالب الشاملة نفسها ومقروء بعد الكتابة للتحقق. يُضاف من «إضافة كتب» أو من «إدارة الكتب» في الشاملة.</div></div>
       <div class="muted small" id="edir">يُحفظ في: التنزيلات ← «مكتبتي - تصدير».</div></div>
     <div class="acts"><button class="btn pri" id="ego">${ic("export")} تصدير</button><button class="btn" id="eno">إغلاق</button></div>`, true);
-  let fmt = pref("exp_fmt", "bok"), foot = pref("exp_foot", "1"), toc = pref("exp_toc", "1");
+  let fmt = pref("exp_fmt", "bok"), foot = pref("exp_foot", "1"), toc = pref("exp_toc", "1"), tash = pref("exp_tash", "1");
   const sync = () => {
     $$("#ef > div", d).forEach(x => x.classList.toggle("on", x.dataset.f === fmt));
     $$("#eft > div", d).forEach(x => x.classList.toggle("on", x.dataset.v === foot));
     $$("#etc > div", d).forEach(x => x.classList.toggle("on", x.dataset.v === toc));
+    $$("#ets > div", d).forEach(x => x.classList.toggle("on", x.dataset.v === tash));
     $("#ebok", d).style.display = fmt === "bok" ? "" : "none";
     const cm = $("input[name=ecm]:checked", d); if ($("#ecmt", d)) $("#ecmt", d).style.display = cm && cm.value === "1" ? "" : "none";
   };
   $$("#ef > div", d).forEach(x => x.onclick = () => { fmt = x.dataset.f; setPref("exp_fmt", fmt); sync(); });
   $$("#eft > div", d).forEach(x => x.onclick = () => { foot = x.dataset.v; setPref("exp_foot", foot); sync(); });
   $$("#etc > div", d).forEach(x => x.onclick = () => { toc = x.dataset.v; setPref("exp_toc", toc); sync(); });
+  $$("#ets > div", d).forEach(x => x.onclick = () => { tash = x.dataset.v; setPref("exp_tash", tash); sync(); });
   $$("input[name=ecm]", d).forEach(x => x.onchange = sync);
   sync();
   $("#eno", d).onclick = closeModal;
@@ -37,7 +40,14 @@ async function exportDialog(ids) {
     const b = $("#ego", d); b.disabled = true; b.innerHTML = `<span class="spin"></span> جارٍ التصدير…`;
     try {
       let r;
-      if (fmt === "bok") {
+      const combineBok = fmt === "bok" && many && ($("input[name=ecm]:checked", d) || {}).value === "1";
+      if (tash === "0" && fmt !== "pdf" && !combineBok) { // بلا تشكيل: التصدير بالخيارات كلها في الخلفية
+        const st = await api("sh/export", { src: "own", ids, fmt: fmt === "doc" ? "docx" : fmt, tash: false, foot: foot === "1", toc: toc === "1" });
+        const j = await waitShJob(st.job, m => b.innerHTML = `<span class="spin"></span> ${esc(m)}`);
+        const bad = j.items.filter(i => i.error);
+        if (bad.length) throw new Error(bad[0].error);
+        r = { files: j.items.map(i => ({ path: i.path, pages: i.pages })), dir: "" };
+      } else if (fmt === "bok") {
         const combine = many && ($("input[name=ecm]:checked", d) || {}).value === "1";
         r = await api("x/bok", { books: ids, combine, foot: foot === "1" ? "keep" : "none", toc: toc === "1", bkid: +($("#ebid", d).value || 0), title: $("#etit", d) ? $("#etit", d).value.trim() : "", author: $("#eau", d) ? $("#eau", d).value.trim() : "" });
       } else if (fmt === "pdf") r = await api("x/pdf", { books: ids, foot: foot === "1", toc: toc === "1" });
@@ -370,3 +380,116 @@ document.addEventListener("contextmenu", e => {
     ["🌐 ابحث عنه في المكتبات الكبرى", () => openXSearch({ q: sel.slice(0, 120) })], ["التحقيق فيه", () => openTahqiq(sel)], "-",
     ["اسأل ChatGPT (بحسابك)", () => askWeb("chatgpt", sel)], ["اسأل Gemini (بحسابك)", () => askWeb("gemini", sel)]]);
 });
+
+// ------------------------------------------------------------------ مكتبات الحاسوب: الشاملة 4 والشاملة 3.65 المنصّبتان (قراءة فقط)
+const LSRC = { s4: "الشاملة 4", s3: "الشاملة 3.65" };
+async function waitShJob(id, onStatus) {
+  for (;;) {
+    await new Promise(r => setTimeout(r, 700));
+    let l; try { l = await api("jobs"); } catch (e) { continue; }
+    const j = l.find(x => x.id === id);
+    if (!j) continue;
+    if (onStatus) onStatus(j.status || "");
+    if (!j.running) return j;
+  }
+}
+const kbSize = n => n > 1048576 ? (n / 1048576).toFixed(1) + " م.ب" : Math.max(1, Math.round(n / 1024)) + " ك.ب";
+// تصدير بالخيارات كلها (الصيغة، التشكيل، الحواشي، الفهرس) في الخلفية: من مكتبتي أو من المكتبتين المنصّبتين
+async function shExportDialog(src, ids, title) {
+  const d = modal(`<h3>تصدير ${ids.length > 1 ? arNum(ids.length) + " كتب" : "«" + esc(title || "الكتاب") + "»"}${src !== "own" ? " من " + LSRC[src] : ""}</h3>
+    <div class="col" style="gap:10px">
+      <div class="row"><span>الصيغة:</span><div class="seg" id="xf">${[["bok", "الشاملة 3.65 (bok)"], ["epub", "EPUB"], ["docx", "Word"], ["doc", "Word متوافق"], ["html", "HTML"], ["txt", "نص TXT"]].map(([k, l]) => `<div data-f="${k}">${l}</div>`).join("")}</div></div>
+      <div class="row"><label class="ck"><input type="checkbox" id="xt" checked> بالتشكيل</label><label class="ck"><input type="checkbox" id="xh" checked> بالحواشي</label><label class="ck"><input type="checkbox" id="xc" checked> بالفهرس</label></div>
+      <div class="muted small">ملف الشاملة 3.65 بحجم نصه كما تصدّر الشاملة نفسها (لا يُنفخ). يجري التصدير في الخلفية، فلا تتوقف الواجهة مع الكتب الكبيرة.</div>
+      <div id="xr"></div></div>
+    <div class="acts"><button class="btn pri" id="xgo">${ic("export")} تصدير</button><button class="btn" id="xno">إغلاق</button></div>`);
+  let fmt = pref("shx_fmt", "epub");
+  const sync = () => $$("#xf > div", d).forEach(x => x.classList.toggle("on", x.dataset.f === fmt));
+  $$("#xf > div", d).forEach(x => x.onclick = () => { fmt = x.dataset.f; setPref("shx_fmt", fmt); sync(); });
+  sync();
+  $("#xno", d).onclick = closeModal;
+  $("#xgo", d).onclick = async () => {
+    const b = $("#xgo", d), xr = $("#xr", d); b.disabled = true;
+    try {
+      const st = await api("sh/export", { src, ids, fmt, tash: $("#xt", d).checked, foot: $("#xh", d).checked, toc: $("#xc", d).checked });
+      const j = await waitShJob(st.job, m => xr.innerHTML = `<span class="spin"></span> ${esc(m)}`);
+      const ok = j.items.filter(i => !i.error), bad = j.items.filter(i => i.error);
+      xr.innerHTML = ok.map(f => `<div>✓ ${esc(f.name)} — ${kbSize(f.size)}</div>`).join("") + bad.map(f => `<div class="err">✕ ${esc(f.error)}</div>`).join("")
+        + (ok.length ? `<button class="btn sm" id="xop">${ic("folder", 16)} فتح المجلد</button>` : "");
+      if (ok.length) $("#xop", d).onclick = () => api("reveal", { path: ok[0].path });
+    } catch (e) { xr.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    b.disabled = false;
+  };
+}
+function openLocalLibs() { Tabs.open("local", "local", "مكتبات الحاسوب", renderLocalLibs); }
+async function renderLocalLibs(t) {
+  const st = t.data; st.src = st.src || "s4"; st.sel = st.sel || new Set();
+  t.view.innerHTML = `<div class="pad"><h1>مكتبات الحاسوب</h1>
+    <div class="muted" style="margin-bottom:12px">الشاملة 4 ومكتبة الشاملة 3.65 المنصّبتان على حاسوبك: تُقرآن قراءة فقط ولا يُكتب فيهما شيء. استورد منهما إلى مكتبتي بالأقسام والفهارس، أو صدّر منهما مباشرة.</div>
+    <div class="row" style="gap:12px;align-items:stretch" id="lpaths"></div>
+    <div class="card" style="margin-top:14px"><div class="row"><div class="seg" id="lsrc"><div data-s="s4">الشاملة 4</div><div data-s="s3">الشاملة 3.65</div></div>
+      <select class="in" id="lcat" style="min-width:220px"></select><input class="in grow" id="lq" placeholder="تصفية باسم الكتاب أو المؤلف"><span class="muted small" id="lcount"></span></div>
+      <div class="row" style="margin-top:8px"><label class="ck"><input type="checkbox" id="lall"> تحديد الكل</label><span class="grow"></span>
+        <button class="btn pri" id="limp">${ic("jobs", 16)} استيراد المحدد إلى مكتبتي</button><button class="btn" id="lexp">${ic("export", 16)} تصدير المحدد…</button></div>
+      <div id="lbooks" style="max-height:52vh;overflow:auto;margin-top:8px"></div></div></div>`;
+  let status = {};
+  const paths = async () => {
+    try { status = await api("sh/status"); } catch (e) { status = {}; }
+    const box = $("#lpaths", t.view); box.innerHTML = "";
+    [["s4", "قاعدة بيانات الشاملة 4", "مجلد الشاملة 4 (مثل D:\\shamela4) أو مجلد database داخله"], ["s3", "مكتبة الشاملة 3.65", "مجلد الشاملة الذي فيه Books وFiles"]].forEach(([k, n, h]) => {
+      const s = status[k] || {};
+      const c = el(`<div class="card grow"><b>${n}</b><div class="muted small">${h}</div>
+        <div class="row" style="margin-top:6px"><input class="in grow" style="direction:ltr" value="${esc(s.path || "")}"><button class="btn sm" data-a="pick">${ic("folder", 16)} اختيار…</button><button class="btn sm" data-a="set">حفظ</button><button class="btn sm pri" data-a="check">فحص</button></div>
+        <div class="small ${s.ok ? "" : "err"}" style="margin-top:6px">${s.ok ? "✓ متصلة: " + arNum(s.books) + " كتابًا" : esc(s.err || "")}</div><div class="rep small"></div></div>`);
+      $('[data-a="pick"]', c).onclick = async () => { await api("sh/path/pick", { kind: k }); await paths(); if (st.src === k) loadCats(); };
+      $('[data-a="set"]', c).onclick = async () => { await api("sh/path/set", { kind: k, path: $("input", c).value }); await paths(); if (st.src === k) loadCats(); };
+      $('[data-a="check"]', c).onclick = async () => {
+        const rep = $(".rep", c); rep.innerHTML = `<span class="spin"></span>`;
+        const r = await api("sh/check?src=" + k).catch(e => ({ ok: false, err: e.message }));
+        const sm = r.sample;
+        rep.innerHTML = r.ok ? `✓ ${arNum(r.books)} كتابًا في ${arNum(r.cats)} قسمًا${sm ? ` — قرأت «${esc(sm.title)}»: ${arNum(sm.pages)} صفحة و${arNum(sm.toc)} عنوانًا` : ""}<details><summary>التفاصيل</summary><pre style="white-space:pre-wrap;direction:ltr;text-align:left;font-size:11px">${esc(JSON.stringify(r, null, 1))}</pre></details>` : `<span class="err">${esc(r.err)}</span>`;
+      };
+      box.appendChild(c);
+    });
+  };
+  let books = [], cats = [];
+  const draw = () => {
+    const f = norm($("#lq", t.view).value);
+    const l = books.filter(b => !f || norm(b.title + " " + (b.author || "")).includes(f));
+    const box = $("#lbooks", t.view); box.innerHTML = "";
+    l.slice(0, 1500).forEach(b => {
+      const r = el(`<label class="ck" style="display:flex;padding:5px 4px;border-bottom:1px solid var(--line)"><input type="checkbox" ${st.sel.has(b.id) ? "checked" : ""}> <b class="grow">${esc(b.title)}</b><span class="muted small">${esc(b.author || "")}${b.death ? " (ت " + esc(b.death) + ")" : ""}</span></label>`);
+      $("input", r).onchange = e => e.target.checked ? st.sel.add(b.id) : st.sel.delete(b.id);
+      box.appendChild(r);
+    });
+    $("#lcount", t.view).textContent = arNum(l.length) + " كتابًا";
+  };
+  const loadBooks = async () => {
+    const box = $("#lbooks", t.view); box.innerHTML = `<div class="empty"><span class="spin"></span></div>`;
+    try { books = await api("sh/books?src=" + st.src + "&cat=" + $("#lcat", t.view).value); } catch (e) { box.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
+    st.sel.clear(); $("#lall", t.view).checked = false; draw();
+  };
+  const loadCats = async () => {
+    $$("#lsrc > div", t.view).forEach(x => x.classList.toggle("on", x.dataset.s === st.src));
+    if (!(status[st.src] || {}).ok) { $("#lcat", t.view).innerHTML = ""; $("#lbooks", t.view).innerHTML = `<div class="empty">حدّد مسار ${LSRC[st.src]} أعلاه ثم اضغط «حفظ».</div>`; return; }
+    try { cats = await api("sh/cats?src=" + st.src); } catch (e) { cats = []; }
+    $("#lcat", t.view).innerHTML = cats.map(c => `<option value="${c.id}">${esc(c.name)} (${arNum(c.count)})</option>`).join("") + `<option value="-1">كل الكتب</option>`;
+    loadBooks();
+  };
+  $$("#lsrc > div", t.view).forEach(x => x.onclick = () => { st.src = x.dataset.s; loadCats(); });
+  $("#lcat", t.view).onchange = loadBooks;
+  $("#lq", t.view).oninput = draw;
+  $("#lall", t.view).onchange = e => { st.sel.clear(); if (e.target.checked) { const f = norm($("#lq", t.view).value); books.filter(b => !f || norm(b.title + " " + (b.author || "")).includes(f)).forEach(b => st.sel.add(b.id)); } draw(); };
+  $("#limp", t.view).onclick = async () => {
+    if (!st.sel.size) return toast("حدّد كتابًا أو أكثر");
+    const catName = ($("#lcat", t.view).selectedOptions[0] || {}).textContent || "";
+    const c = await chooseCat(catName.replace(/\s*\([^)]*\)\s*$/, ""));
+    if (!c) return;
+    const cat = c.catName ? -1 : c.cat === -1 ? -2 : c.cat;
+    const r = await api("sh/import", { src: st.src, ids: [...st.sel], cat });
+    toast("بدأ الاستيراد — تتابعه في «سجل الاستيراد»"); watchJobs(); if (r.job == null) fail("تعذر البدء");
+  };
+  $("#lexp", t.view).onclick = () => { if (!st.sel.size) return toast("حدّد كتابًا أو أكثر"); const ids = [...st.sel]; const b = books.find(x => x.id === ids[0]); shExportDialog(st.src, ids, b && b.title); };
+  await paths();
+  loadCats();
+}

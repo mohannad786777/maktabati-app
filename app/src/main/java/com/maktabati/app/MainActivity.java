@@ -10177,9 +10177,58 @@ public class MainActivity extends AppCompatActivity {
         }).start();
     }
 
+    // فهرس تراث المحلي ينقصه بعض كتب الشاملة (مثل «سبيل الرشاد» للهلالي): نكمل من فهرس الشاملة الكامل عبر خادمها، والكتاب يُنزَّل من تراث برقمه
+    private final Map<String, List<TBook>> trdExtra = new HashMap<>();
+    private final Set<String> trdExtraBusy = new HashSet<>();
+
+    private void trdFetchExtra(String q, int mode, int author) {
+        final String key = mode + "|" + author + "|" + Arabic.indexForm(q);
+        if (trdExtra.containsKey(key) || trdExtraBusy.contains(key) || (q.trim().isEmpty() && author <= 0)) return;
+        trdExtraBusy.add(key);
+        new Thread(() -> {
+            List<TBook> got = trdExtraCompute(q, mode, author);
+            runOnUiThread(() -> { trdExtra.put(key, got); trdExtraBusy.remove(key); if (!got.isEmpty() && (current.type == TRD || current.type == XS)) refreshKeepingScroll(); });
+        }).start();
+    }
+
+    /** يحسب الكتب الناقصة (في خيط خلفي) */
+    private List<TBook> trdExtraCompute(String q, int mode, int author) {
+            List<TBook> got = new ArrayList<>();
+            try {
+                TAuthor ta = author > 0 ? tAuthors.get(author) : null;
+                String query = ta != null ? ta.name : q;
+                JSONArray r = Researcher.shamelaFind(query, ta != null || mode == 1);
+                String akey = ta != null ? Arabic.indexForm(ta.name) : "";
+                for (int i = 0; i < r.length(); i++) {
+                    JSONObject x = r.getJSONObject(i);
+                    int id = x.optInt("book_id", x.optInt("id"));
+                    if (id <= 0) continue;
+                    String an = x.optString("author_name");
+                    if (ta != null) { boolean all = true; for (String w : akey.split(" ")) if (!w.isEmpty() && !Arabic.indexForm(an).contains(w)) { all = false; break; } if (!all) continue; }
+                    TBook t = new TBook(); t.id = id; t.name = x.optString("book_name"); t.pages = 0;
+                    t.author = author > 0 ? author : extraAuthor(an);
+                    for (Map.Entry<Integer, String> c : tCats.entrySet()) if (c.getValue().equals(x.optString("category"))) t.cat = c.getKey();
+                    got.add(t);
+                }
+            } catch (Exception ignored) { }
+            return got;
+    }
+
+    private synchronized int extraAuthor(String name) {
+        String k = Arabic.indexForm(name);
+        for (TAuthor a : tAuthors.values()) if (Arabic.indexForm(a.name).equals(k)) return a.id;
+        TAuthor a = new TAuthor(); a.id = -1 - tAuthors.size(); a.name = name; tAuthors.put(a.id, a);
+        return a.id;
+    }
+
     private List<TBook> trdFilter(String q, int mode, int cat, int author) {
         String k = Arabic.indexForm(q);
         List<TBook> out = new ArrayList<>();
+        List<TBook> extra = trdExtra.get(mode + "|" + author + "|" + k);
+        if (extra != null) {
+            Set<Integer> seen = new HashSet<>();
+            for (TBook b : extra) if (!tBooks.containsKey(b.id) && seen.add(b.id) && (cat <= 0 || b.cat == cat)) out.add(b);
+        }
         for (TBook b : tBooks.values()) {
             if (cat > 0 && b.cat != cat) continue;
             if (author > 0 && b.author != author) continue;
@@ -10251,6 +10300,7 @@ public class MainActivity extends AppCompatActivity {
             contentContainer.addView(text(arNum(tBooks.size()) + " كتابًا لـ " + arNum(tAuthors.size()) + " مؤلفًا في " + arNum(tCats.size()) + " قسمًا. ابحث أو اختر قسمًا.", 13.5f, muted, false), withBottom(matchWrap(), 8));
             return;
         }
+        trdFetchExtra(trdQ, trdMode, trdAuthor);
         List<TBook> l = trdFilter(trdQ, trdMode, trdCat, trdAuthor);
         // في البحث بالمؤلف: المؤلفون أولًا
         if (trdMode == 1 && !trdQ.isEmpty() && trdAuthor < 0) {
@@ -10703,6 +10753,8 @@ public class MainActivity extends AppCompatActivity {
                         if (got.size() >= 80) break;
                     }
                 } else {
+                    String xk = "0|" + xsAuthorId + "|" + Arabic.indexForm(q);
+                    if (!trdExtra.containsKey(xk)) { List<TBook> ex = trdExtraCompute(q, 0, xsAuthorId); synchronized (trdExtra) { trdExtra.put(xk, ex); } }
                     for (TBook b : trdFilter(q, 0, xsCatId, xsAuthorId)) {
                         got.add(new String[]{"book", b.name, tAuthorLine(b.author) + "  •  " + tCats.getOrDefault(b.cat, "") + "  •  " + arNum(b.pages) + " صفحة", "", String.valueOf(b.id), "", ""});
                         if (got.size() >= 120) break;
@@ -13110,7 +13162,15 @@ public class MainActivity extends AppCompatActivity {
         return n;
     }
 
-    private static byte[] bokTpl;
+    private static byte[] bokTpl, bokSmall;
+
+    /** القالب الصغير (من كتاب صدّرته الشاملة 3.65 نفسها): يخرج الكتاب بحجم نصه؛ والكبير للكتب الضخمة جدًّا فقط */
+    private byte[] bokSmall() throws Exception {
+        synchronized (MainActivity.class) {
+            if (bokSmall == null) try (InputStream in = getAssets().open("bok/template_small.gzbin")) { bokSmall = com.maktabati.core.BokWriter.template(in); }
+            return bokSmall;
+        }
+    }
 
     private byte[] bokTemplate() throws Exception {
         synchronized (MainActivity.class) {
@@ -13136,7 +13196,7 @@ public class MainActivity extends AppCompatActivity {
     /** الشاملة 3.65: كل كتاب ملف، أو كلها ملف واحد (كل كتاب جزء ومدخل في الفهرس) */
     private List<File> exportBok(File dir, List<Long> ids, boolean foot, boolean withToc, boolean combine, String cTitle, String cAuthor, int a0, int z0) throws Exception {
         List<File> files = new ArrayList<>();
-        byte[] tpl = bokTemplate();
+        // القالب يُختار عند البناء: الصغير أولًا ثم الكبير إن لم يتسع
         if (combine) {
             com.maktabati.core.BokWriter.Data d = new com.maktabati.core.BokWriter.Data();
             d.title = cTitle.isEmpty() ? "مجموعة كتب" : cTitle;
@@ -13165,7 +13225,7 @@ public class MainActivity extends AppCompatActivity {
             d.betaka = bet.toString();
             busyText("⏳  كتابة ملف الشاملة…");
             File f = uniqueIn(dir, fileName(d.title, ".bok"));
-            try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(f))) { os.write(com.maktabati.core.BokWriter.build(tpl, d, nextBkId())); }
+            try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(f))) { os.write(com.maktabati.core.BokWriter.build(bokSmall(), this::bokTemplate, d, nextBkId())); }
             files.add(f);
             return files;
         }
@@ -13186,7 +13246,7 @@ public class MainActivity extends AppCompatActivity {
             if (withToc) for (Book.Toc t : tocOf(r.id)) if (t.page >= a && t.page <= z) d.toc.add(new com.maktabati.core.BokWriter.Toc(t.page - a + 1, t.title, Math.max(1, t.level)));
             if (d.pages.isEmpty()) continue;
             File f = uniqueIn(dir, fileName(r.title, ".bok"));
-            try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(f))) { os.write(com.maktabati.core.BokWriter.build(tpl, d, nextBkId())); }
+            try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(f))) { os.write(com.maktabati.core.BokWriter.build(bokSmall(), this::bokTemplate, d, nextBkId())); }
             files.add(f);
         }
         return files;

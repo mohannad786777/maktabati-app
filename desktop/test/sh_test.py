@@ -69,9 +69,11 @@ c3 = get("sh/check?" + q(src="s3"))
 p("CHECK S3", json.dumps(c3, ensure_ascii=False)[:800])
 check("s3 sample", c3.get("ok") and c3.get("sample", {}).get("pages", 0) > 0)
 for fmt in ["bok", "epub", "docx", "txt", "html", "doc"]:
-    r = post("sh/export", {"src": "s4", "id": 1001, "fmt": fmt, "tash": fmt != "txt", "foot": fmt != "html"})
+    r = post("sh/export", {"src": "s4", "id": 1001, "fmt": fmt, "tash": fmt != "txt", "foot": fmt != "html", "wait": True})
     f = r.get("files", [{}])[0]
     check("export " + fmt, f.get("size", 0) > 0, (f.get("name"), f.get("size"), r.get("error", "")))
+    if fmt == "bok":
+        check("bok is small (not 24MB)", 0 < f.get("size", 0) < 600000, f.get("size"))
     if fmt == "txt":
         t = open(f["path"], encoding="utf-8").read()
         check("export txt without tashkeel", "طلب العلم" in t and "طَلَبُ" not in t)
@@ -97,6 +99,30 @@ time.sleep(12)
 books = get("books?cat=-1")
 p("OWN BOOKS", [b["title"] for b in books])
 own = [b for b in books if "الشاملة الرابعة" in b["title"]][0]
+# تحرير البنية: إدراج صفحات وحذفها، والبحث والاستبدال، والترقيم الآلي
+bid = own["id"]
+n0 = get("book?id=%d" % bid)["pages"]
+r = post("sh/edit/insert", {"book": bid, "at": 1, "pages": [{"part": "1", "page": "", "body": "صفحة مدرجة للاختبار", "foot": ""}]})
+check("edit insert", r.get("pages") == n0 + 1, r)
+pg1 = get("page?book=%d&pno=1" % bid)
+check("inserted page text", "مدرجة" in pg1["body"], pg1["body"][:40])
+fr = post("sh/edit/find", {"book": bid, "from": 0, "q": "طلب العلم", "loose": True})
+check("edit find loose", fr.get("found") and fr.get("pno") == 2, fr)
+rr = post("sh/edit/replace", {"book": bid, "q": "مدرجة للاختبار", "repl": "مستبدلة", "loose": True})
+check("edit replace", rr.get("count") == 1, rr)
+post("sh/edit/renumber", {"book": bid, "from": 0, "start": 10})
+lab = get("book?id=%d" % bid)["labels"]
+check("renumber", str(lab[0][1]) == "10" and str(lab[3][1]) == "13", lab[:4])
+r = post("sh/edit/delete", {"book": bid, "pno": 1})
+check("edit delete", r.get("pages") == n0, r)
+# فهرس الشاملة الكامل احتياطًا لما يغيب عن فهرس تراث («سبيل الرشاد» للهلالي، 30197)
+try:
+    tb = get("x/turath/books?" + q(q="سبيل الرشاد"))
+    check("shamela fallback by title", any(b["id"] == 30197 for b in tb), [(b["id"], b["name"]) for b in tb][:8])
+    ta = get("x/turath/books?" + q(q="تقي الدين الهلالي", byAuthor=1))
+    check("shamela fallback by author", any(b["id"] == 30197 for b in ta), len(ta))
+except Exception as e:
+    p("FALLBACK ERR", e)
 clip = post("sh/clip/save", {"lists": [{"id": 1, "name": "الحافظة العامة", "items": [{"text": "طَلَبُ العِلْمِ فريضة على كل مسلم", "ref": "[كتاب اختبار الشاملة الرابعة، ص 4]", "src": "own", "book": own["id"], "pno": 1}]}], "cur": 1})
 check("clip saved", clip.get("ok"))
 
@@ -173,6 +199,21 @@ with sync_playwright() as pw:
     shot("s20-ximport.png", 8)
     pg.evaluate("openXSearch()")
     shot("s21-xsearch.png", 6)
+    pg.evaluate("WM.closeAll(); openSelBk('s4')")
+    shot("s23-selbk.png", 2)
+    pg.evaluate("openEditorFor({src:'own', id:%d, title:'x', pno:1})" % own["id"])
+    shot("s24-editor.png", 2.5)
+    pg.evaluate("WM.closeAll(); openSearch({})")
+    time.sleep(1.5)
+    pg.fill(".sq >> nth=0", "العلم")
+    pg.click('button[data-a="go"]')
+    shot("s25-results-table.png", 3)
+    pg.goto(BASE + "/index.html")
+    time.sleep(2.5)
+    pg.evaluate("openLocalLibs()")
+    shot("s26-maktabati-local.png", 3)
+    pg.goto(BASE + "/")
+    time.sleep(2)
     pg.set_viewport_size({"width": 1024, "height": 700})
     pg.evaluate("openReader('s4', 1001, 1)")
     shot("s22-small-screen.png", 2)

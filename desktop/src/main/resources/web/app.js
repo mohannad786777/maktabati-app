@@ -36,6 +36,7 @@ const IC = {
   ai: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.5"/>',
   mark: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
   pdf: '<path d="M6 3h8l5 5v13H6Z"/><path d="M14 3v5h5"/><path d="M9 14h6M9 17h4"/>',
+  local: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13"/><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
   jobs: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
   import: '<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
@@ -279,7 +280,7 @@ const Tabs = {
 
 // ------------------------------------------------------------------ الشريط الجانبي
 const NAV = [["home", "الرئيسية", openHome], ["library", "المكتبة", () => openLibrary()], ["search", "البحث المفصّل", () => openSearch()], ["xsearch", "البحث الخارجي", () => openXSearch()],
-  ["sources", "مصادر الكتب", () => openSources()], ["research", "الباحث المحقِّق", () => openResearch()], ["tahqiq", "التحقيق", () => openTahqiq()], ["ai", "اسأل مكتبتك", () => openAsk()],
+  ["sources", "مصادر الكتب", () => openSources()], ["local", "مكتبات الحاسوب", () => openLocalLibs()], ["research", "الباحث المحقِّق", () => openResearch()], ["tahqiq", "التحقيق", () => openTahqiq()], ["ai", "اسأل مكتبتك", () => openAsk()],
   ["mark", "العلامات والتعليقات", () => openMarks()], ["pdf", "ملفات PDF", () => openPdfs()], ["jobs", "سجل الاستيراد", () => openJobs()],
   ["settings", "الإعدادات", () => openSettings()]];
 function drawSide() {
@@ -836,7 +837,9 @@ window.addEventListener("hashchange", () => {
   // مضمَّنة داخل «الشاملة المتجددة»: صفحة واحدة بلا شريط جانبي ولا بطاقات
   if (new URLSearchParams(location.search).get("embed")) {
     document.body.classList.add("embed");
-    if (hash === "xsearch") openXSearch(); else openSources();
+    if (hash === "xsearch") openXSearch();
+    else if (hash.startsWith("fix:")) { $("#main").innerHTML = `<div class="empty">أدوات التنظيف والإصلاح — أغلق هذه الشاشة بعد الانتهاء.</div>`; fixBookDialog(+hash.slice(4), () => { }); }
+    else openSources();
     watchJobs();
     return;
   }
