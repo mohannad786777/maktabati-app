@@ -971,6 +971,7 @@ final class DeskMore {
                 TA a = au > 0 ? tAuthors.get(au) : null;
                 String query = a != null ? a.name : q.getOrDefault("q", "");
                 JSONArray r = Researcher.shamelaFind(query, a != null || byAuthor);
+                System.err.println("shamela catalogue fallback for «" + query + "»: " + r.length() + " results; raw: " + Researcher.lastShamela.replace('\n', ' '));
                 for (int i = 0; i < r.length(); i++) {
                     JSONObject x = r.getJSONObject(i);
                     int id = x.optInt("book_id", x.optInt("id"));

@@ -339,12 +339,14 @@ final class Researcher {
      * البحث في فهرس الشاملة الكامل (shamela.ws) عبر خادمها المفتوح، احتياطًا لما يغيب عن فهرس تراث المحلي
      * (مثل «سبيل الرشاد» للهلالي رقم 30197). byAuthor: يطابق اسم المؤلف وبيانات الكتاب. يعيد {book_id، book_name، author_name، category}.
      */
+    static volatile String lastShamela = "";
     static JSONArray shamelaFind(String q, boolean byAuthor) throws Exception {
         JSONObject srv = new JSONObject().put("id", "shamela").put("name", "المكتبة الشاملة").put("url", "https://qurangallery.com/mcp/").put("key", "");
         Conn c = conn(srv);
         JSONObject args = new JSONObject().put("query", q).put("type", "book").put("match", byAuthor ? "text" : "name")
                 .put("limit", byAuthor ? 100 : 20).put("response_format", "json");
         String t = resultText(callTool(c, "shamela_find", args));
+        lastShamela = t.length() > 600 ? t.substring(0, 600) : t;
         int i = t.indexOf('{');
         if (i < 0) return new JSONArray();
         JSONObject r = new JSONObject(t.substring(i));
