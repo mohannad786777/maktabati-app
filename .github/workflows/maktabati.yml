@@ -425,8 +425,6 @@ jobs:
           mkdir -p /tmp/sdata
           java -Dfile.encoding=UTF-8 -cp "desktop/build/stage/*" com.maktabati.app.DeskShMain --server --data /tmp/sdata > sh_server.log 2>&1 &
           for i in $(seq 1 60); do curl -s http://127.0.0.1:47823/api/ping && break; sleep 1; done
-          echo "== shamela catalogue reachability ==" ; curl -s -m 30 -X POST https://qurangallery.com/mcp/ -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' -o /tmp/qg.txt -w 'HTTP %{http_code}\n' || true ; head -c 300 /tmp/qg.txt ; echo
-          curl -s -m 30 -X POST https://qurangallery.com/mcp/ -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' -o /tmp/qt.txt || true ; python3 -c "import json,re,sys;t=open('/tmp/qt.txt').read();t=t[t.index('{'):];d=json.loads(t.split('\n')[0]);[print('TOOL',x['name'],json.dumps({k:{kk:vv for kk,vv in v.items() if kk!='description'} for k,v in x.get('inputSchema',{}).get('properties',{}).items()},ensure_ascii=False)[:3000]) for x in d['result']['tools'] if 'find' in x['name'] or 'list_books' in x['name'] or 'titles' in x['name']]" || head -c 500 /tmp/qt.txt
           python desktop/test/sh_test.py screens/desktop || true
           echo "===== SH SERVER LOG =====" ; tail -40 sh_server.log
           echo "===== SERVER LOG =====" ; tail -60 server.log
@@ -487,12 +485,12 @@ jobs:
           Get-ChildItem out | Format-Table Name,Length
           # «الشاملة المتجددة»: برنامج مستقل بمثبّت خاص (المكتبة والبيانات منفصلة عن «مكتبتي الشاملة»)
           jpackage --type app-image --name ShamelaMutajaddida --input desktop/build/stage --main-jar maktabati.jar --main-class com.maktabati.app.DeskShMain `
-            --icon desktop/shamela.ico --app-version 26.12.2602 --vendor "Maktabati" --description "Al-Shamela Al-Mutajaddida" `
+            --icon desktop/shamela.ico --app-version 26.12.2701 --vendor "Maktabati" --description "Al-Shamela Al-Mutajaddida" `
             --java-options "-Dfile.encoding=UTF-8" --java-options "-Xmx3g" --java-options "-Dsun.stdout.encoding=UTF-8" `
             --add-modules $mods --jlink-options "--strip-debug --no-man-pages --no-header-files --compress=2" --dest out
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Compress-Archive -Path out/ShamelaMutajaddida -DestinationPath out/ShamelaMutajaddida-Windows.zip -Force
-          jpackage --type exe --name ShamelaMutajaddida --app-image out/ShamelaMutajaddida --app-version 26.12.2602 --vendor "Maktabati" `
+          jpackage --type exe --name ShamelaMutajaddida --app-image out/ShamelaMutajaddida --app-version 26.12.2701 --vendor "Maktabati" `
             --win-shortcut --win-menu --win-menu-group "Maktabati" --win-dir-chooser --win-per-user-install --win-upgrade-uuid 2c7e5b91-8d3a-4f60-b1e4-7a9d0c5f3e21 --dest out
           Get-ChildItem out | Format-Table Name,Length
       - name: Smoke test Al-Shamela Al-Mutajaddida on Windows

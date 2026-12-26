@@ -386,6 +386,8 @@ public final class Importer {
             if (it == null) continue;
             String html = zipText(z, it[0]);
             if (html == null) continue;
+            // صفحة «بطاقة الكتاب» التي يكتبها برنامجنا: البطاقة محفوظة في الوصف، فلا تصير صفحة من الكتاب
+            if (it[0].endsWith("card.xhtml") && html.contains(">بطاقة الكتاب</h1>") && !meta[2].isEmpty()) continue;
             Markup.Flow flow = Markup.htmlToFlow(html);
             for (Markup.Block bl : flow.blocks) if (bl.type == Markup.PAGENUM) pageMarks++;
             flows.add(new Object[]{it[0], flow});

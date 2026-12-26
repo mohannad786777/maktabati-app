@@ -94,6 +94,13 @@ final class DeskSh {
                 return true;
             }
             case "search": Desk.json(ex, s4().search(q)); return true;
+            case "psearch": { // بحث شاشة البحث (خانات الشاملة 3.65) بطلب POST حتى لا يطول الرابط بآلاف الكتب
+                JSONObject o = Desk.body(ex);
+                Map<String, String> m = new HashMap<>();
+                for (String k : o.keySet()) { Object v = o.get(k); m.put(k, v instanceof JSONArray ? (k.equals("parts") ? v.toString() : joinIds((JSONArray) v)) : String.valueOf(v)); }
+                if ("own".equals(o.optString("src", "own"))) Desk.json(ex, DeskApi.search(m)); else Desk.json(ex, s4().search(m));
+                return true;
+            }
             case "findin": { // البحث في كتاب واحد (أي مصدر) بمسح صفحاته
                 String src = q.getOrDefault("src", "own");
                 long id = Long.parseLong(q.get("id"));
@@ -288,6 +295,8 @@ final class DeskSh {
         JSONArray books(long cat) throws Exception;
         Ext load(long id) throws Exception;
     }
+
+    static String joinIds(JSONArray a) { StringBuilder b = new StringBuilder(); for (int i = 0; i < a.length(); i++) { if (b.length() > 0) b.append(','); b.append(a.get(i)); } return b.toString(); }
 
     static S4 s4;
     static S3 s3;
@@ -527,6 +536,20 @@ final class DeskSh {
             }
             b.info = "الكتاب: " + m[0] + (m[1].isEmpty() ? "" : "\nالمؤلف: " + m[1]) + (m[2].isEmpty() ? "" : " (ت " + m[2] + ")") + (e.cat.isEmpty() ? "" : "\nالقسم: " + e.cat);
             try { String card = bookCard(id); if (!card.isEmpty()) b.info = card; } catch (Exception ignored) { }
+            // ما لا تذكره بطاقة الشاملة 4 نفسها يُكمَّل من قاعدتها: المؤلف ووفاته، والقسم، والأجزاء والصفحات، والترقيم، ورقم الكتاب
+            StringBuilder extra = new StringBuilder();
+            if (!m[1].isEmpty() && !b.info.contains(m[1])) extra.append("\nالمؤلف: ").append(m[1]).append(m[2].isEmpty() ? "" : " (ت " + m[2] + ")");
+            if (!e.cat.isEmpty() && !b.info.contains("القسم")) extra.append("\nالقسم: ").append(e.cat);
+            java.util.Set<String> partSet = new java.util.LinkedHashSet<>();
+            for (Book.Page bp : b.pages) partSet.add(bp.part == null ? "" : bp.part);
+            if (!b.info.contains("عدد الأجزاء") && partSet.size() > 1) extra.append("\nعدد الأجزاء: ").append(partSet.size());
+            if (!b.info.contains("عدد الصفحات")) extra.append("\nعدد الصفحات: ").append(b.pages.size());
+            try (PreparedStatement ps = master.prepareStatement("SELECT printed FROM book WHERE book_id = ?")) {
+                ps.setLong(1, id);
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next() && rs.getInt(1) == 1 && !b.info.contains("موافق للمطبوع")) extra.append("\n[ترقيم الكتاب موافق للمطبوع]"); }
+            } catch (Exception ignored) { }
+            extra.append("\n[المصدر: المكتبة الشاملة 4، رقم الكتاب ").append(id).append("]");
+            b.info = (b.info + extra).trim();
             e.book = b;
             return e;
         }
@@ -560,9 +583,35 @@ final class DeskSh {
             List<String> fields = new ArrayList<>();
             for (String f : titlesOnly ? new String[]{"n_body", "body"} : inFoot ? new String[]{"n_body", "body", "n_foot", "foot"} : new String[]{"n_body", "body"}) if (fis.fieldInfo(f) != null) fields.add(f);
             BooleanQuery.Builder top = new BooleanQuery.Builder();
+            // خانات الشاملة 3.65 (عبارة في كل خانة، «م» للمطابقة، «و» أو «أو»، و«مرتبة»)
+            List<List<String>> parts = new ArrayList<>();
+            List<Boolean> exacts = new ArrayList<>();
+            boolean pOr = "or".equals(q.get("join")), ordered = "1".equals(q.get("ordered"));
+            if (q.containsKey("parts")) {
+                JSONArray ps = new JSONArray(q.get("parts"));
+                for (int i = 0; i < ps.length(); i++) {
+                    List<String> ws = new ArrayList<>();
+                    for (String w : ps.getJSONObject(i).optString("q").replace("\"", " ").trim().split("\\s+")) if (!w.isEmpty()) ws.add(w);
+                    if (ws.isEmpty()) continue;
+                    parts.add(ws); exacts.add(ps.getJSONObject(i).optBoolean("exact"));
+                }
+                if (parts.isEmpty()) throw new RuntimeException("اكتب كلمة أو عبارة في إحدى الخانات");
+                if (pOr || parts.size() < 2) ordered = false;
+            }
             for (String f : fields) {
                 Query fq;
-                if (mode.equals("exact") && words.size() > 1) {
+                if (!parts.isEmpty()) {
+                    BooleanQuery.Builder bb = new BooleanQuery.Builder();
+                    for (int k = 0; k < parts.size(); k++) {
+                        List<String> ws = parts.get(k);
+                        Query pq;
+                        if (ws.size() > 1 && exacts.get(k)) { PhraseQuery.Builder pb = new PhraseQuery.Builder(); for (String w : ws) pb.add(new Term(f, norm4(w))); pq = pb.build(); }
+                        else if (ws.size() == 1) pq = wordQuery(f, ws.get(0), !exacts.get(k));
+                        else { BooleanQuery.Builder wb = new BooleanQuery.Builder(); for (String w : ws) wb.add(wordQuery(f, w, true), BooleanClause.Occur.MUST); pq = wb.build(); }
+                        bb.add(pq, pOr ? BooleanClause.Occur.SHOULD : BooleanClause.Occur.MUST);
+                    }
+                    fq = bb.build();
+                } else if (mode.equals("exact") && words.size() > 1) {
                     PhraseQuery.Builder pb = new PhraseQuery.Builder();
                     for (String w : words) pb.add(new Term(f, norm4(w)));
                     fq = pb.build();
@@ -604,6 +653,10 @@ final class DeskSh {
                     groups.put(book, g);
                 }
                 String body = clean4(nz(doc.get("body"))), foot = clean4(nz(doc.get("foot")));
+                if (ordered || (!parts.isEmpty() && !pOr && hasLooseMulti(parts, exacts))) { // العبارة متصلة وبترتيب الخانات
+                    String t = Arabic.indexForm(body + " " + foot);
+                    if (!phrasesOk(t, parts, exacts) || (ordered && !inOrder4(t, parts))) continue;
+                }
                 String sn = DeskApi.snippet(body, hl, 110);
                 boolean f = false;
                 if (sn == null && !foot.isEmpty()) { sn = DeskApi.snippet(foot, hl, 110); f = sn != null; }
@@ -614,6 +667,26 @@ final class DeskSh {
             for (JSONObject g : groups.values()) gs.put(g);
             return new JSONObject().put("groups", gs).put("hits", n).put("books", groups.size()).put("capped", td.totalHits.value() > n)
                     .put("ms", System.currentTimeMillis() - t0).put("terms", Desk.arr(hl)).put("src", "s4");
+        }
+
+        boolean hasLooseMulti(List<List<String>> parts, List<Boolean> ex) { for (int i = 0; i < parts.size(); i++) if (parts.get(i).size() > 1 && !ex.get(i)) return true; return false; }
+
+        /** العبارة غير المطابقة (أجزاء كلمات) متصلة في النص */
+        boolean phrasesOk(String t, List<List<String>> parts, List<Boolean> ex) {
+            for (int i = 0; i < parts.size(); i++) {
+                List<String> ws = parts.get(i);
+                if (ws.size() < 2 || ex.get(i)) continue;
+                StringBuilder re = new StringBuilder();
+                for (String w : ws) { String n = Arabic.indexForm(w).trim(); if (n.isEmpty()) continue; if (re.length() > 0) re.append("\\S*\\s+\\S*"); re.append(java.util.regex.Pattern.quote(n)); }
+                if (re.length() > 0 && !java.util.regex.Pattern.compile(re.toString()).matcher(t).find()) return false;
+            }
+            return true;
+        }
+
+        boolean inOrder4(String t, List<List<String>> parts) {
+            List<List<String>> n = new ArrayList<>();
+            for (List<String> ws : parts) { List<String> x = new ArrayList<>(); for (String w : ws) { String k = Arabic.indexForm(w).trim(); if (!k.isEmpty()) x.add(k); } if (!x.isEmpty()) n.add(x); }
+            return DeskApi.inOrder(t, n);
         }
 
         Query wordQuery(String f, String w, boolean prefix) {
@@ -988,7 +1061,7 @@ final class DeskSh {
                     case "bok": {
                         BokWriter.Data d = new BokWriter.Data();
                         d.title = b.title; d.author = b.author;
-                        d.betaka = ("الكتاب: " + b.title + (b.author.isEmpty() ? "" : "\nالمؤلف: " + b.author) + (b.info.isEmpty() ? "" : "\n" + b.info)).replace("\r", "").replace("\n", "\r\n");
+                        d.betaka = cardText(b).replace("\r", "").replace("\n", "\r\n");
                         for (int i = 0; i < b.pages.size(); i++) {
                             Book.Page p = b.pages.get(i);
                             d.pages.add(new BokWriter.Page(DeskMore.nass(p, foot ? "keep" : "none"), p.part.isEmpty() ? "1" : p.part, DeskMore.pageNum(p.page, i)));
@@ -999,7 +1072,7 @@ final class DeskSh {
                     }
                     case "epub": {
                         EpubWriter.Options eo = new EpubWriter.Options();
-                        eo.footnotes = foot; eo.pageNumbers = true;
+                        eo.footnotes = foot; eo.pageNumbers = true; eo.card = cardText(b);
                         EpubWriter.write(b.title, b.author, b.toc, ps, eo, os);
                         break;
                     }
@@ -1016,6 +1089,16 @@ final class DeskSh {
             files.put(new JSONObject().put("path", out.getAbsolutePath()).put("name", out.getName()).put("pages", b.pages.size()).put("size", out.length()));
         }
         return DeskApi.ok().put("files", files).put("dir", dir.getAbsolutePath());
+    }
+
+    /** بطاقة الكتاب كاملة (لا يتكرر فيها اسم الكتاب والمؤلف إن كانت البطاقة الأصلية تذكرهما) */
+    static String cardText(Book b) {
+        String info = b.info == null ? "" : b.info.trim();
+        StringBuilder c = new StringBuilder();
+        if (!info.contains("الكتاب:") && !info.startsWith(b.title)) c.append("الكتاب: ").append(b.title).append("\n");
+        if (b.author != null && !b.author.isEmpty() && !info.contains(b.author)) c.append("المؤلف: ").append(b.author).append("\n");
+        c.append(info);
+        return c.toString().trim();
     }
 
     static Map<Integer, List<Book.Toc>> tocAt(List<Book.Toc> toc) {

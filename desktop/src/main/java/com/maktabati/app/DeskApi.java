@@ -351,7 +351,30 @@ final class DeskApi {
         String col = bodyOnly ? "b:" : "";
         String fts;
         boolean smart = mode.equals("smart");
-        if (mode.equals("adv")) fts = advancedFts(raw, whole, bodyOnly);
+        // خانات الشاملة 3.65: كل خانة عبارة متصلة، و«م» عند الخانة = مطابقة الكلمة كاملة، وتُجمع الخانات بـ«و» أو «أو»
+        List<List<String>> partWords = new ArrayList<>();
+        boolean ordered = "1".equals(q.get("ordered"));
+        if (q.containsKey("parts")) {
+            JSONArray ps = new JSONArray(q.get("parts"));
+            boolean or = "or".equals(q.get("join"));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < ps.length(); i++) {
+                JSONObject pt = ps.getJSONObject(i);
+                List<String> ws = normWords(pt.optString("q"));
+                if (ws.isEmpty()) continue;
+                partWords.add(ws);
+                boolean ex = pt.optBoolean("exact");
+                // FTS4: العبارة بين علامتي تنصيص، وجزء الكلمة بنجمة داخلها
+                StringBuilder ph = new StringBuilder();
+                for (String w : ws) { if (ph.length() > 0) ph.append(' '); ph.append(w).append(ex ? "" : "*"); }
+                if (b.length() > 0) b.append(or ? " OR " : " ");
+                b.append(col).append(ws.size() > 1 || ex ? "\"" + ph + "\"" : ph.toString());
+            }
+            if (b.length() == 0) throw new RuntimeException("اكتب كلمة أو عبارة في إحدى الخانات");
+            fts = b.toString();
+            if (!or && partWords.size() < 2) ordered = false;
+            if (or) ordered = false;
+        } else if (mode.equals("adv")) fts = advancedFts(raw, whole, bodyOnly);
         else if (mode.equals("exact")) fts = col + "\"" + String.join(" ", norm) + "\"";
         else {
             StringBuilder b = new StringBuilder();
@@ -380,6 +403,10 @@ final class DeskApi {
         for (long[] r : rows) {
             Object[] pg = null;
             if (!negs.isEmpty() || snip < 1500) pg = Desk.db.pageById(r[0]);
+            if (ordered) { // «مرتبة»: العبارات بترتيب الخانات في الصفحة
+                if (pg == null) pg = Desk.db.pageById(r[0]);
+                if (pg == null || !inOrder(Arabic.indexForm(pg[2] + " " + pg[3]), partWords)) continue;
+            }
             if (!negs.isEmpty()) {
                 if (pg == null) continue;
                 String t = " " + Arabic.indexForm(pg[2] + " " + pg[3]) + " ";
@@ -412,6 +439,17 @@ final class DeskApi {
         for (JSONObject g : groups.values()) gs.put(g);
         return new JSONObject().put("groups", gs).put("hits", hits).put("books", groups.size()).put("capped", capped)
                 .put("ms", System.currentTimeMillis() - t0).put("terms", Desk.arr(hl)).put("fts", fts);
+    }
+
+    /** هل تقع العبارات في النص بهذا الترتيب (بأول كلمة من كل عبارة) */
+    static boolean inOrder(String text, List<List<String>> parts) {
+        int at = 0;
+        for (List<String> ws : parts) {
+            int i = text.indexOf(ws.get(0), at);
+            if (i < 0) return false;
+            at = i + ws.get(0).length();
+        }
+        return true;
     }
 
     /** البحث في عناوين الفهارس في كل الكتب (كما في الشاملة: «البحث في العناوين») */

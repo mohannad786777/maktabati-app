@@ -22,6 +22,7 @@ public final class EpubWriter {
         public boolean footnotes = false;    // إدراج الحواشي
         public boolean pageNumbers = false;  // إظهار أرقام الصفحات
         public String title;                 // عنوان مختلف للجزء المرسل
+        public String card;                  // بطاقة الكتاب: صفحة أولى «بطاقة الكتاب»، وتُحفظ في الوصف (dc:description) فتعود عند الاستيراد
     }
 
     public interface PageSource {
@@ -71,6 +72,15 @@ public final class EpubWriter {
 
         StringBuilder manifest = new StringBuilder(), spine = new StringBuilder();
         List<String> files = new ArrayList<>();
+        boolean hasCard = o.card != null && !o.card.trim().isEmpty();
+        if (hasCard) {
+            StringBuilder x = new StringBuilder(head(bookTitle)).append("<h1 id=\"card\">بطاقة الكتاب</h1>\n");
+            for (String line : o.card.replace("\r", "").split("\n")) if (!line.trim().isEmpty()) x.append("<p>").append(esc(line.trim())).append("</p>\n");
+            x.append("</body></html>");
+            put(z, "OEBPS/card.xhtml", x.toString());
+            manifest.append("<item id=\"card\" href=\"card.xhtml\" media-type=\"application/xhtml+xml\"/>\n");
+            spine.append("<itemref idref=\"card\"/>\n");
+        }
         for (int f = 0; f < starts.size(); f++) {
             int s = starts.get(f), e = f + 1 < starts.size() ? starts.get(f + 1) - 1 : last;
             String name = String.format(java.util.Locale.ROOT, "c%04d.xhtml", f + 1);
@@ -117,8 +127,9 @@ public final class EpubWriter {
         if (entries.isEmpty()) {
             for (int f = 0; f < starts.size(); f++) entries.add(new Book.Toc(starts.get(f), 1, "صفحة " + src.page(starts.get(f)).page));
         }
-        int depth = 0, play = 0;
+        int depth = 0, play = hasCard ? 1 : 0;
         StringBuilder ncxNav = new StringBuilder();
+        if (hasCard) ncxNav.append("<navPoint id=\"n0\" playOrder=\"1\"><navLabel><text>بطاقة الكتاب</text></navLabel><content src=\"card.xhtml\"/></navPoint>");
         int ncxOpen = 0;
         for (Book.Toc t : entries) {
             int file = 0;
@@ -139,6 +150,10 @@ public final class EpubWriter {
         if (depth > 0) { nav.append("</li>"); while (depth > 1) { nav.append("</ol></li>"); depth--; } nav.append("</ol>"); }
         while (ncxOpen > 0) { ncxNav.append("</navPoint>"); ncxOpen--; }
         nav.append("</nav></body></html>");
+        if (hasCard) { // «بطاقة الكتاب» أول مدخل في الفهرس
+            int k = nav.indexOf("<h1>الفهرس</h1>\n<ol>");
+            if (k >= 0) nav.insert(k + "<h1>الفهرس</h1>\n<ol>".length(), "<li><a href=\"card.xhtml\">بطاقة الكتاب</a></li>");
+        }
         put(z, "OEBPS/nav.xhtml", nav.toString());
         ncx.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\" xml:lang=\"ar\">"
                 + "<head><meta name=\"dtb:uid\" content=\"").append(uid).append("\"/></head><docTitle><text>").append(esc(bookTitle))
@@ -150,6 +165,7 @@ public final class EpubWriter {
                 + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"uid\">" + uid + "</dc:identifier>"
                 + "<dc:title>" + esc(bookTitle) + "</dc:title>"
                 + (author == null || author.isEmpty() ? "" : "<dc:creator>" + esc(author) + "</dc:creator>")
+                + (hasCard ? "<dc:description>" + esc(o.card.trim()) + "</dc:description>" : "")
                 + "<dc:language>ar</dc:language><meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta></metadata>"
                 + "<manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
                 + "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>"

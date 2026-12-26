@@ -91,6 +91,7 @@ final class DeskMore {
             case "x/arabi/scan": Desk.json(ex, DeskApi.ok().put("job", arabiScan(true))); return true;
             case "x/hw/inauthor": Desk.json(ex, hwInAuthor(q.get("id"), q.getOrDefault("q", ""))); return true;
             case "x/hw/authors": Desk.json(ex, hwAuthors(q.getOrDefault("q", ""))); return true;
+            case "x/hw/authorbooks": { JSONArray a = new JSONArray(); for (String[] x : hwAuthorBooks(q.get("id"))) a.put(new JSONObject().put("id", x[0]).put("title", x[1])); Desk.json(ex, a); return true; }
             case "x/gs/search": Desk.json(ex, gsSearch(Desk.body(ex))); return true;
             default: return false;
         }

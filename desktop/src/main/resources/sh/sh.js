@@ -101,15 +101,28 @@ function applyLook() {
   const root = document.documentElement.style;
   const all = new Set(); THEMES.forEach(t => Object.keys(t.v).forEach(k => all.add(k))); CUSTOM_VARS.forEach(([k]) => all.add(k));
   all.forEach(k => root.removeProperty(k));
-  const th = THEMES.find(t => t.id === pref("sh_theme", "orig")) || THEMES[0];
+  // كتب الشاملة 4 بمظهر الشاملة 3.65 الأصلي إن اخترت ذلك
+  const s4orig = S.viewSrc === "s4" && pref("sh_s4look", "") === "orig";
+  const th = s4orig ? THEMES[0] : (THEMES.find(t => t.id === pref("sh_theme", "orig")) || THEMES[0]);
   Object.entries(th.v).forEach(([k, v]) => root.setProperty(k, v));
-  Object.entries(pref("sh_custom", {}) || {}).forEach(([k, v]) => v && root.setProperty(k, v));
+  if (!s4orig) Object.entries(pref("sh_custom", {}) || {}).forEach(([k, v]) => v && root.setProperty(k, v));
+  ["--hlink", "--com", "--comb", "--editbg"].forEach(k => root.removeProperty(k));
+  Object.entries(pref("sh_colors", {}) || {}).forEach(([k, v]) => v && root.setProperty(k, v));
   const f = Object.assign({}, DEFAULT_FONT, pref("sh_font", {}));
-  root.setProperty("--tfont", `"${f.tfont}", "Traditional Arabic", "Amiri", serif`);
+  const fam = x => `"${x}", "Traditional Arabic", "Amiri", serif`;
+  root.setProperty("--tfont", fam(f.tfont));
   root.setProperty("--tsize", f.tsize + "px");
   root.setProperty("--tline", f.tline);
   root.setProperty("--fsize", f.fsize + "px");
-  root.setProperty("--ico", pref("sh_ico", 26) + "px");
+  root.setProperty("--ffont", fam(f.ffont || f.tfont));
+  root.setProperty("--tweight", f.tbold ? "bold" : "normal");
+  root.setProperty("--tstyle", f.titalic ? "italic" : "normal");
+  const cf = pref("sh_cfont", null), tf = pref("sh_trfont", null);
+  root.setProperty("--cfont", fam(cf ? cf.f : f.tfont)); root.setProperty("--csize", (cf ? cf.s : 18) + "px");
+  root.setProperty("--trfont", fam(tf ? tf.f : f.tfont)); root.setProperty("--trsize", (tf ? tf.s : 17) + "px");
+  const ui = pref("sh_uiscale", 1);
+  root.setProperty("--uisize", Math.round((pref("sh_uibig", true) ? 15 : 13) * ui) + "px");
+  root.setProperty("--ico", Math.round(pref("sh_ico", 26) * (pref("sh_wheelui", false) ? ui : 1)) + "px");
   const desk = $("#desk"), img = pref("sh_bgimg", "");
   desk.classList.toggle("photo", !!img);
   desk.classList.toggle("pattern", !img);
@@ -204,6 +217,8 @@ const WM = {
 function setActive(w) {
   S.active = w;
   const b = w && w.book;
+  const vs = b ? b.src : null;
+  if (vs !== S.viewSrc) { S.viewSrc = vs; if (pref("sh_s4look", "") === "orig") applyLook(); }
   $("#activebar").textContent = b ? `${b.title}${b.author ? " — " + b.author : ""}${b.srcName ? "   [" + b.srcName + "]" : ""}` : "";
   $$(".tb[data-need]").forEach(x => x.classList.toggle("dis", !b));
 }
@@ -644,6 +659,7 @@ class Reader {
           <button class="tb" data-c="clip" title="نسخ المظلَّل إلى الحافظة مع المصدر">${ic("clip")}</button>
           <button class="tb" data-c="card" title="بطاقة الكتاب">${ic("card")}</button>
           <button class="tb" data-c="find" title="بحث في هذا الكتاب">${ic("searchbook")}</button>
+          <span class="tsep"></span><button class="b" data-c="xbok" title="تصدير هذا الكتاب كتابًا للشاملة 3.65 (bok) صغير الحجم مع بطاقته وفهرسه">${ic("export")} bok</button><button class="b" data-c="xepub" title="تصدير هذا الكتاب EPUB بفهرسه وبطاقته (للهاتف)">${ic("export")} EPUB</button>
         </div></div></div>`;
     this.root = $(".reader", w.body);
     this.text = $(".pagetext", w.body);
@@ -680,6 +696,7 @@ class Reader {
     $(".part", this.w.body).style.display = $(".plbl", this.w.body).style.display = (b.parts || []).length > 1 ? "" : "none";
     this.drawTree();
     setActive(this.w);
+    lookAsk(src);
     rememberOpen(src, { id, title: b.title, author: b.author });
     if (pid != null && b.pids) { const i = b.pids.indexOf(pid); if (i >= 0) pno = i; }
     if (pno == null && b.lastPg) pno = b.lastPg;
@@ -787,11 +804,9 @@ class Reader {
       let idx = (b.labels || []).findIndex(l => String(l[1]) === v && (!pr || (b.parts || []).length < 2 || String(l[0] || "1") === pr));
       if (idx < 0) idx = (+v || 1) - 1;
       this.go(idx);
-    } else if (c === "zin" || c === "zout") {
-      const f = Object.assign({}, DEFAULT_FONT, pref("sh_font", {}));
-      f.tsize = Math.max(12, Math.min(48, f.tsize + (c === "zin" ? 2 : -2))); f.fsize = Math.max(11, Math.round(f.tsize * .8));
-      setPref("sh_font", f); applyLook();
-    } else if (c === "clip") this.toClip();
+    } else if (c === "zin" || c === "zout") zoomText(c === "zin" ? 2 : -2);
+    else if (c === "xbok" || c === "xepub") quickExport(this.w.book, c === "xbok" ? "bok" : "epub");
+    else if (c === "clip") this.toClip();
     else if (c === "card") showCard(this.w.book);
     else if (c === "find") openSearch({ book: this.w.book });
   }
@@ -834,234 +849,379 @@ async function showCard(b) {
   } catch (e) { fail(e); }
 }
 
-// ------------------------------------------------------------------ شاشة البحث
+// ------------------------------------------------------------------ شاشة البحث (F3) بهيئة الشاملة 3.65
+// يمين: النصوص/العناوين/التعليقات، «و» و«أو»، خمس خانات لكل منها «م» (مطابق)، ومرتبة، ومجالات البحث المحفوظة
+// وسط: الأقسام أو المؤلفون (وتحتها خانة لكتابة اسم المؤلف)، ثم «المجموعة كلها» و«إلغاء المجموعة»
+// يسار: كتب المجموعة بمربعات اختيار، ثم «جميع كتب البرنامج» و«إلغاء جميع الكتب»
 function openSearch(o = {}) {
-  const w = WM.open("search", { title: "شاشة البحث", icon: "search", max: true, build: buildSearch });
+  const d = $("#desk"), W = d.clientWidth, H = d.clientHeight;
+  const w = WM.open("search", { title: "شاشة البحث", icon: "search", w: Math.min(W - 12, Math.max(980, Math.round(W * .84))), h: Math.min(H - 10, Math.max(560, Math.round(H * .92))), center: true, build: buildSearch });
   if (w.search) w.search.prefill(o);
   return w;
 }
 function buildSearch(w) {
-  const st = { src: "own", tab: "and", field: "text", cats: new Set(), books: new Set(), all: [], catList: [], focusCat: null, oneBook: null };
+  const st = { src: "own", tab: "and", field: "text", mid: "cats", books: new Set(), all: [], byId: new Map(), catList: [], focus: null, oneBook: null, hi: null };
   w.search = st;
-  const rows = [1, 2, 3, 4, 5].map(i => `<div class="srow"><input type="text" class="sq" data-i="${i}" placeholder="${i === 1 ? "اكتب كلمة أو عبارة" : ""}"><select class="sm"><option value="part">جزء من كلمة</option><option value="whole">كلمة كاملة</option></select></div>`).join("");
-  w.body.innerHTML = `<div class="srcsel"><b>البحث في:</b><span class="s" data-s="own">${ic("own", 16)} مكتبتي</span><span class="s" data-s="s4">${ic("s4", 16)} الشاملة 4</span><span class="grow"></span><span class="muted mini" id="onebook"></span></div>
-  <div class="sgrid">
-    <div class="pane"><div class="ph">الكتب<span class="sp"></span><span class="muted mini" id="bsel"></span></div><div class="btnrow"><input type="search" id="sbq" placeholder="تصفية الكتب" style="flex:1"></div><div class="list" id="sbooks"></div>
-      <div class="btnrow"><button class="b" data-a="allbooks">جميع كتب البرنامج</button><button class="b" data-a="nobooks">إلغاء جميع الكتب</button></div></div>
-    <div class="pane"><div class="ph">الأقسام<span class="sp"></span><span class="muted mini" id="csel"></span></div><div class="list catlist" id="scats"></div>
-      <div class="btnrow"><button class="b" data-a="grp">المجموعة كلها</button><button class="b" data-a="nogrp">إلغاء المجموعة</button></div></div>
-    <div class="pane sform"><div class="ph">بحث في /<label><input type="radio" name="fld" value="text" checked> النصوص</label><label><input type="radio" name="fld" value="titles"> العناوين</label></div>
-      <div class="tabs"><span class="tab on" data-t="and">و</span><span class="tab" data-t="or">أو</span></div>
-      <div class="pad" style="padding:6px 8px;border:1px solid #A49C84;background:#fff">
-        <div class="field" style="margin:0 0 4px"><b>ابحث عن ${"<span id=tabw>جميع</span>"} هذه العبارات</b><span class="grow"></span><label><input type="checkbox" id="ord"> مرتبة (العبارة متصلة)</label></div>
-        ${rows}
-        <div class="field"><label style="min-width:0"><input type="checkbox" id="ham" checked disabled> تجاهل الفروق بين الهمزات ونحوها والتشكيل</label></div>
-        <div class="field"><label style="min-width:0"><input type="checkbox" id="infoot" checked> البحث في الحواشي أيضًا</label></div>
-        <div class="btnrow" style="padding:4px 0"><button class="b pri" data-a="go">${ic("search")} بحث</button><button class="b" data-a="clear">${ic("x")} مسح</button><span class="grow"></span><button class="b" data-a="last">${ic("last")} نتائج آخر بحث</button></div>
-      </div>
-      <div class="ph" style="margin-top:4px">مجالات البحث المحفوظة<span class="sp"></span><button class="b ic" data-a="saveset" title="حفظ الاختيار الحالي">${ic("plus")}</button><button class="b ic" data-a="delset" title="حذف المجال المحدد">${ic("trash")}</button></div>
-      <div class="list" id="sets" style="background:#fff;border:1px solid #A49C84;max-height:150px"></div>
-    </div>
-  </div>`;
+  const rows = [1, 2, 3, 4, 5].map(i => `<div class="srow3"><input type="text" class="sq" list="sqhist" data-i="${i}"><label class="mchk" title="مطابق: الكلمة كاملة كما كُتبت، لا جزءًا من كلمة أطول"><input type="checkbox" class="sx"> م</label></div>`).join("");
+  w.body.innerHTML = `<div class="s3">
+   <div class="s3col">
+     <div class="box3 rad3"><label><input type="radio" name="fld" value="text" checked> النصوص</label><label><input type="radio" name="fld" value="titles"> العناوين</label><label><input type="radio" name="fld" value="com"> التعليقات</label></div>
+     <div class="box3 g" style="padding:0">
+       <div class="tabs3"><span class="t3 on" data-t="and">و</span><span class="t3" data-t="or">أو</span></div>
+       <div style="padding:6px 10px 8px">
+         <div class="hd3"><span id="tabw">ابحث عن جميع هذه العبارات</span><span class="grow"></span><label title="العبارات بترتيب الخانات في الصفحة"><input type="checkbox" id="ord"> مرتبة</label></div>
+         ${rows}
+         <div class="hd3"><label title="البحث يسوّي دائمًا بين أ إ آ ا، وى ي، وة ه، ويتجاهل التشكيل"><input type="checkbox" id="ham" checked disabled> تجاهل الفروق بين الهمزات ونحوها</label></div>
+         <div class="hd3"><label><input type="checkbox" id="infoot" checked> البحث في الحواشي أيضًا</label></div>
+         <div class="btn3"><button class="b3" data-a="go" title="بحث (Enter)">${ic("search")}</button><button class="b3" data-a="last" title="نتائج آخر بحث">${ic("last")}</button><button class="b3" data-a="clear" title="مسح الخانات">${ic("x")}</button></div>
+       </div>
+     </div>
+     <div class="hd3"><label><input type="checkbox" id="bydeath"> ترتيب النتائج حسب وفيات المؤلفين</label></div>
+     <div class="hd3"><b>مجالات البحث المحفوظة</b><span class="grow"></span><button class="b ic" data-a="saveset" title="حفظ الكتب المحددة مجالًا باسم">${ic("plus")}</button><button class="b ic" data-a="delset" title="حذف المجال المحدد">${ic("trash")}</button></div>
+     <div class="list list3 big3" id="sets" style="min-height:70px"></div>
+     <div class="hd3"><label><input type="checkbox" id="subg" checked> اختيار المجموعة يشمل مجموعاتها الفرعية</label></div>
+     <div class="hd3"><span>المكتبة:</span><select id="ssrc"><option value="own">مكتبتي</option><option value="s4">الشاملة 4</option></select><span class="grow"></span></div>
+     <div id="onebook" class="note mini" style="display:none"></div>
+   </div>
+   <div class="s3col">
+     <div class="box3 rad3"><label><input type="radio" name="mid" value="cats" checked> أقسام</label><label><input type="radio" name="mid" value="authors"> مؤلفون</label></div>
+     <div class="list list3 big3" id="smid"></div>
+     <input type="search" id="smq" class="in3" placeholder="اسم القسم">
+     <div class="two3"><button class="b" data-a="grp">المجموعة كلها</button><button class="b" data-a="nogrp">إلغاء المجموعة</button></div>
+   </div>
+   <div class="s3col">
+     <div class="top3"><input type="search" id="sbq" class="in3" placeholder="تصفية الكتب باسم الكتاب" style="flex:1"><span class="muted mini" id="bcnt"></span></div>
+     <div class="list list3 big3" id="sbooks"></div>
+     <div class="two3"><button class="b" data-a="allbooks">جميع كتب البرنامج</button><button class="b" data-a="nobooks">إلغاء جميع الكتب</button></div>
+     <div class="mini" id="bsel" style="text-align:center;color:var(--uiink2)"></div>
+   </div>
+  </div><datalist id="sqhist"></datalist>`;
   const B = w.body;
+  const fillHist = () => { $("#sqhist", B).innerHTML = (pref("sh_qhist", []) || []).map(x => `<option value="${esc(x)}">`).join(""); };
+  fillHist();
   st.setSrc = async src => {
-    if (src !== "own" && !Src.ready(src)) { await loadStatus(); if (!Src.ready(src)) { toast((S.status[src] && S.status[src].err) || "حدّد مسار الشاملة 4 من الخيارات"); return; } }
-    st.src = src; st.cats.clear(); st.books.clear();
-    $$(".srcsel .s", B).forEach(x => x.classList.toggle("on", x.dataset.s === src));
-    try { st.catList = await Src.cats(src); st.all = await Src.books(src, -1); } catch (e) { return fail(e); }
-    st.focusCat = null; drawCats(); drawBooks(); drawSets();
+    if (src !== "own" && !Src.ready(src)) { await loadStatus(); if (!Src.ready(src)) { $("#ssrc", B).value = st.src; toast((S.status[src] && S.status[src].err) || "حدّد مسار الشاملة 4 من الخيارات"); return; } }
+    st.src = src; $("#ssrc", B).value = src; st.books.clear(); st.focus = null; st.hi = null;
+    $("#smid", B).innerHTML = $("#sbooks", B).innerHTML = `<div class="pad muted">… تحميل</div>`;
+    try { st.catList = await Src.cats(src); st.all = (await Src.books(src, -1)).filter(b => !hidden("search", src, b.id)); } catch (e) { return fail(e); }
+    st.byId = new Map(st.all.map(b => [b.id, b]));
+    st.byCat = new Map(); st.all.forEach(b => { if (!st.byCat.has(b.cat)) st.byCat.set(b.cat, []); st.byCat.get(b.cat).push(b); });
+    const am = new Map();
+    st.all.forEach(b => { const n = (b.author || "").trim() || "(بلا مؤلف)"; if (!am.has(n)) am.set(n, { name: n, death: b.death || "", dn: b.dn || 0, books: [] }); am.get(n).books.push(b); });
+    st.authors = Array.from(am.values()).sort((a, b) => normAr(a.name).localeCompare(normAr(b.name), "ar"));
+    drawMid(); drawBooks(); drawSets(); lookAsk(src);
   };
-  const count = () => { $("#csel", B).textContent = st.cats.size ? st.cats.size + " محدد" : ""; $("#bsel", B).textContent = st.books.size ? st.books.size + " محدد" : ""; };
-  const drawCats = () => {
-    const l = $("#scats", B); l.innerHTML = "";
-    st.catList.forEach(c => {
-      const r = el(`<div class="row${st.focusCat === c.id ? " sel" : ""}"><input type="checkbox" ${st.cats.has(c.id) ? "checked" : ""}><span>${esc(c.name)}</span></div>`);
-      r.onclick = e => {
-        if (e.target.type === "checkbox") { e.target.checked ? st.cats.add(c.id) : st.cats.delete(c.id); count(); return; }
-        st.focusCat = st.focusCat === c.id ? null : c.id; drawCats(); drawBooks();
-      };
-      l.appendChild(r);
-    });
-    count();
+  const groupBooks = g => !g ? [] : g.kind === "cat" ? catBooks(g.id) : (st.authors.find(a => a.name === g.id) || { books: [] }).books;
+  const catBooks = id => {
+    let l = (st.byCat.get(id) || []).slice();
+    if ($("#subg", B).checked) st.catList.filter(c => c.parent === id).forEach(c => l = l.concat(catBooks(c.id)));
+    return l;
+  };
+  const count = () => { const n = st.books.size; $("#bsel", B).textContent = n ? `محدد للبحث: ${n} كتابًا من ${st.all.length}` : `لم يُحدَّد شيء: يُبحث في كل الكتب (${st.all.length})`; };
+  const stateOf = l => { if (!l.length) return 0; let n = 0; l.forEach(b => { if (st.books.has(b.id)) n++; }); return n === 0 ? 0 : n === l.length ? 2 : 1; };
+  const drawMid = () => {
+    const l = $("#smid", B), f = normAr($("#smq", B).value); l.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    if (st.mid === "cats") {
+      $("#smq", B).placeholder = "اسم القسم";
+      st.catList.forEach(c => {
+        const bl = catBooks(c.id); if (!bl.length && st.src !== "own") return;
+        if (f && !normAr(c.name).includes(f)) return;
+        const s = stateOf(bl);
+        const r = el(`<div class="row${st.focus && st.focus.kind === "cat" && st.focus.id === c.id ? " sel" : ""}"><input type="checkbox" ${s === 2 ? "checked" : ""}><span>${esc(c.name)}</span><span class="n">${bl.length}</span></div>`);
+        $("input", r).indeterminate = s === 1;
+        r.onclick = e => {
+          if (e.target.type === "checkbox") { bl.forEach(b => e.target.checked ? st.books.add(b.id) : st.books.delete(b.id)); st.focus = { kind: "cat", id: c.id }; drawMid(); drawBooks(); return; }
+          st.focus = { kind: "cat", id: c.id }; drawMid(); drawBooks();
+        };
+        frag.appendChild(r);
+      });
+    } else {
+      $("#smq", B).placeholder = "اكتب اسم المؤلف";
+      let n = 0;
+      st.authors.forEach(a => {
+        if (f && !normAr(a.name).includes(f)) return;
+        if (++n > 2500) return;
+        const s = stateOf(a.books);
+        const r = el(`<div class="row${st.focus && st.focus.kind === "author" && st.focus.id === a.name ? " sel" : ""}" title="${esc(a.name)}"><input type="checkbox" ${s === 2 ? "checked" : ""}><span>${esc(a.name)}${a.death ? ` <span class="muted">(ت ${esc(a.death)})</span>` : ""}</span><span class="n">${a.books.length}</span></div>`);
+        $("input", r).indeterminate = s === 1;
+        r.onclick = e => {
+          if (e.target.type === "checkbox") { a.books.forEach(b => e.target.checked ? st.books.add(b.id) : st.books.delete(b.id)); st.focus = { kind: "author", id: a.name }; drawMid(); drawBooks(); return; }
+          st.focus = { kind: "author", id: a.name }; drawMid(); drawBooks();
+        };
+        frag.appendChild(r);
+      });
+      if (!n) frag.appendChild(el(`<div class="pad muted">لا مؤلف بهذا الاسم</div>`));
+    }
+    l.appendChild(frag); count();
   };
   const visibleBooks = () => {
-    const f = normAr($("#sbq", B).value);
-    return st.all.filter(b => (st.focusCat == null || b.cat === st.focusCat) && (!f || normAr(b.title + " " + (b.author || "")).includes(f)));
+    const f = $("#sbq", B).value.trim();
+    const base = st.focus ? groupBooks(st.focus) : st.all;
+    return base.filter(b => !f || wildMatch(f, b.title));
   };
   const drawBooks = () => {
     const l = $("#sbooks", B); l.innerHTML = "";
+    const vb = visibleBooks();
+    $("#bcnt", B).textContent = vb.length + " كتابًا";
     const frag = document.createDocumentFragment();
-    visibleBooks().slice(0, 3000).forEach(b => {
-      const r = el(`<div class="row"><input type="checkbox" ${st.books.has(b.id) ? "checked" : ""}><span>${esc(b.title)}</span></div>`);
-      r.onclick = e => { const cb = $("input", r); if (e.target !== cb) cb.checked = !cb.checked; cb.checked ? st.books.add(b.id) : st.books.delete(b.id); count(); };
+    vb.slice(0, 4000).forEach(b => {
+      const r = el(`<div class="row${st.hi === b.id ? " hi" : ""}" data-id="${b.id}" title="${esc(b.title + (b.author ? " — " + b.author : ""))}"><input type="checkbox" ${st.books.has(b.id) ? "checked" : ""}><span>${esc(b.title)}</span></div>`);
+      r.onclick = e => { const cb = $("input", r); if (e.target !== cb) cb.checked = !cb.checked; cb.checked ? st.books.add(b.id) : st.books.delete(b.id); st.hi = b.id; $$(".row.hi", l).forEach(x => x.classList.remove("hi")); r.classList.add("hi"); drawMidSoft(); count(); };
+      r.ondblclick = () => openReader(st.src, b.id, null);
       frag.appendChild(r);
     });
+    if (vb.length > 4000) frag.appendChild(el(`<div class="pad muted mini">تظهر أول 4000؛ اكتب في خانة التصفية للتضييق</div>`));
     l.appendChild(frag); count();
   };
+  let midT; const drawMidSoft = () => { clearTimeout(midT); midT = setTimeout(drawMid, 120); };
   const drawSets = () => {
     const l = $("#sets", B); l.innerHTML = "";
-    (pref("sh_sets", []) || []).filter(s => s.src === st.src).forEach((s, i) => {
-      const r = el(`<div class="row"><span>${esc(s.name)}</span><span class="n">${(s.books || []).length ? s.books.length + " كتاب" : (s.cats || []).length + " قسم"}</span></div>`);
-      r.onclick = () => { $$(".row.sel", l).forEach(x => x.classList.remove("sel")); r.classList.add("sel"); st.setSel = s; st.cats = new Set(s.cats || []); st.books = new Set(s.books || []); drawCats(); drawBooks(); };
+    (pref("sh_sets", []) || []).filter(s => s.src === st.src).forEach(s => {
+      const n = (s.books || []).length;
+      const r = el(`<div class="row"><span>${esc(s.name)}</span><span class="n">${n} كتاب</span></div>`);
+      r.onclick = () => {
+        $$(".row.sel", l).forEach(x => x.classList.remove("sel")); r.classList.add("sel"); st.setSel = s;
+        st.books = new Set((s.books || []).filter(id => st.byId.has(id)));
+        (s.cats || []).forEach(c => catBooks(c).forEach(b => st.books.add(b.id)));
+        drawMid(); drawBooks();
+      };
+      r.ondblclick = () => { r.onclick(); run(); };
       l.appendChild(r);
     });
+    if (!l.children.length) l.innerHTML = `<div class="pad muted mini">حدّد كتبًا ثم اضغط + لحفظها مجالًا باسم (مثل: كتب التخريج)</div>`;
   };
   st.prefill = o => {
     if (o.field) { st.field = o.field; $$('input[name=fld]', B).forEach(r => r.checked = r.value === o.field); }
     st.oneBook = o.book || null;
-    $("#onebook", B).innerHTML = st.oneBook ? `البحث في كتاب واحد: <b>${esc(st.oneBook.title)}</b> <button class="b" id="unone">كل الكتب</button>` : "";
+    const ob = $("#onebook", B);
+    ob.style.display = st.oneBook ? "" : "none";
+    ob.innerHTML = st.oneBook ? `البحث في كتاب واحد: <b>${esc(st.oneBook.title || "")}</b> <button class="b" id="unone">كل الكتب</button>` : "";
     if (st.oneBook) $("#unone", B).onclick = () => st.prefill({});
-    if (o.q) { $$(".sq", B)[0].value = o.q; }
-    if (o.suggest) { // الكتاب النشط يُعرض محدَّدًا في قائمة الكتب، لتختاره إن شئت
-      const go = () => { const x = st.all.find(b => b.id === o.suggest.id); if (!x) return; st.focusCat = x.cat; drawCats(); drawBooks(); const r = $$("#sbooks .row", B).find(r => r.textContent.trim() === x.title.trim()); if (r) { r.classList.add("sel"); r.scrollIntoView({ block: "center" }); } };
-      if (o.suggest.src !== st.src && o.suggest.src !== "s3") st.setSrc(o.suggest.src).then(go); else go();
-    }
-    if (st.oneBook && st.oneBook.src !== st.src && st.oneBook.src !== "s3") st.setSrc(st.oneBook.src);
-    setTimeout(() => $$(".sq", B)[0].focus(), 50);
+    if (o.q) $$(".sq", B)[0].value = o.q;
+    const mark = b => { // الكتاب الذي كنت فيه: يُحدَّد قسمه، ويُعلَّم الكتاب
+      const x = st.byId.get(b.id); if (!x) return;
+      st.mid = "cats"; $$('input[name=mid]', B).forEach(r => r.checked = r.value === "cats");
+      st.focus = { kind: "cat", id: x.cat }; st.hi = x.id;
+      if (!o.keepSel) st.books = new Set([x.id]);
+      drawMid(); drawBooks();
+      const r = $(`#sbooks .row[data-id="${x.id}"]`, B); if (r) r.scrollIntoView({ block: "center" });
+      const c = $("#smid .row.sel", B); if (c) c.scrollIntoView({ block: "center" });
+    };
+    const target = o.suggest || o.book;
+    if (target && target.src !== "s3") (st.ready || Promise.resolve()).then(() => target.src !== st.src ? st.setSrc(target.src).then(() => mark(target)) : mark(target));
+    setTimeout(() => $$(".sq", B)[0].focus(), 60);
   };
-  $$(".srcsel .s", B).forEach(x => x.onclick = () => st.setSrc(x.dataset.s));
+  $("#ssrc", B).onchange = e => st.setSrc(e.target.value);
   $("#sbq", B).oninput = drawBooks;
-  $$(".tabs .tab", B).forEach(t => t.onclick = () => { st.tab = t.dataset.t; $$(".tabs .tab", B).forEach(x => x.classList.toggle("on", x === t)); $("#tabw", B).textContent = st.tab === "and" ? "جميع" : "أيٍّ من"; });
+  $("#smq", B).oninput = drawMid;
+  $("#subg", B).onchange = () => { drawMid(); drawBooks(); };
+  $$('input[name=mid]', B).forEach(r => r.onchange = () => { st.mid = r.value; st.focus = null; $("#smq", B).value = ""; drawMid(); drawBooks(); if (st.mid === "authors") $("#smq", B).focus(); });
+  $$(".tabs3 .t3", B).forEach(t => t.onclick = () => { st.tab = t.dataset.t; $$(".tabs3 .t3", B).forEach(x => x.classList.toggle("on", x === t)); $("#tabw", B).textContent = st.tab === "and" ? "ابحث عن جميع هذه العبارات" : "ابحث عن أي من هذه العبارات"; $("#ord", B).disabled = st.tab === "or"; });
   $$('input[name=fld]', B).forEach(r => r.onchange = () => st.field = r.value);
   $$(".sq", B).forEach(i => i.onkeydown = e => { if (e.key === "Enter") run(); });
   B.addEventListener("click", async e => {
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const a = b.dataset.a;
     if (a === "go") run();
-    else if (a === "clear") $$(".sq", B).forEach(i => i.value = "");
+    else if (a === "clear") { $$(".sq", B).forEach(i => i.value = ""); $$(".sx", B).forEach(i => i.checked = false); $$(".sq", B)[0].focus(); }
     else if (a === "last") openLastResults();
-    else if (a === "allbooks") { st.books.clear(); st.cats.clear(); st.catList.forEach(c => st.cats.add(c.id)); drawCats(); drawBooks(); }
-    else if (a === "nobooks") { st.books.clear(); st.cats.clear(); drawCats(); drawBooks(); }
-    else if (a === "grp") { visibleBooks().forEach(x => st.books.add(x.id)); if (st.focusCat != null) st.cats.add(st.focusCat); drawCats(); drawBooks(); }
-    else if (a === "nogrp") { visibleBooks().forEach(x => st.books.delete(x.id)); if (st.focusCat != null) st.cats.delete(st.focusCat); drawCats(); drawBooks(); }
+    else if (a === "allbooks") { st.all.forEach(x => st.books.add(x.id)); drawMid(); drawBooks(); }
+    else if (a === "nobooks") { st.books.clear(); drawMid(); drawBooks(); }
+    else if (a === "grp") { if (!st.focus) return toast("اختر قسمًا أو مؤلفًا أولًا"); visibleBooks().forEach(x => st.books.add(x.id)); drawMid(); drawBooks(); }
+    else if (a === "nogrp") { if (!st.focus) return toast("اختر قسمًا أو مؤلفًا أولًا"); visibleBooks().forEach(x => st.books.delete(x.id)); drawMid(); drawBooks(); }
     else if (a === "saveset") {
-      if (!st.books.size && !st.cats.size) return toast("حدد كتبًا أو أقسامًا أولًا");
-      const n = await ask("حفظ مجال البحث", "اسم المجال (مثل: تخريج الأحاديث)"); if (!n) return;
-      const l = (pref("sh_sets", []) || []).concat([{ name: n, src: st.src, cats: Array.from(st.cats), books: Array.from(st.books) }]);
+      if (!st.books.size) return toast("حدّد كتبًا أولًا");
+      const n = await ask("حفظ مجال البحث", "اسم المجال (مثل: كتب التخريج)"); if (!n) return;
+      const l = (pref("sh_sets", []) || []).filter(s => !(s.name === n && s.src === st.src)).concat([{ name: n, src: st.src, books: Array.from(st.books) }]);
       setPref("sh_sets", l); drawSets();
-    } else if (a === "delset" && st.setSel) { setPref("sh_sets", (pref("sh_sets", []) || []).filter(s => s !== st.setSel && !(s.name === st.setSel.name && s.src === st.setSel.src))); st.setSel = null; drawSets(); }
+    } else if (a === "delset") {
+      if (!st.setSel) return toast("اختر مجالًا من القائمة");
+      setPref("sh_sets", (pref("sh_sets", []) || []).filter(s => !(s.name === st.setSel.name && s.src === st.setSel.src))); st.setSel = null; drawSets();
+    }
   });
+  // ما يُرسل: لا شيء محدد أو كل الكتب = بلا قيد؛ أقسام كاملة = أقسام؛ وإلا أرقام الكتب
+  const scope = () => {
+    const hid = (pref("sh_hide_search", []) || []).some(k => k.startsWith(st.src + ":"));
+    if (!st.books.size || st.books.size === st.all.length) return hid ? { books: st.all.map(b => b.id) } : {};
+    const full = []; let covered = 0;
+    st.catList.forEach(c => { const l = st.byCat.get(c.id) || []; if (l.length && l.every(b => st.books.has(b.id))) { full.push(c.id); covered += l.length; } });
+    if (full.length && covered === st.books.size) return { cats: full };
+    return { books: Array.from(st.books) };
+  };
   const run = async () => {
-    const parts = $$(".srow", B).map(r => ({ q: $(".sq", r).value.trim(), whole: $(".sm", r).value === "whole" })).filter(x => x.q);
-    if (!parts.length) return toast("اكتب كلمة أو عبارة للبحث");
+    const parts = $$(".srow3", B).map(r => ({ q: $(".sq", r).value.trim(), exact: $(".sx", r).checked })).filter(p => p.q);
+    if (!parts.length) return toast("اكتب كلمة أو عبارة في إحدى الخانات");
+    const h = (pref("sh_qhist", []) || []).filter(x => !parts.some(p => p.q === x));
+    setPref("sh_qhist", parts.map(p => p.q).concat(h).slice(0, 40)); fillHist();
     const q = parts.map(p => p.q).join(" ");
-    const ord = $("#ord", B).checked, whole = parts.some(p => p.whole) ? 1 : "";
-    const mode = st.tab === "or" ? "any" : ord ? "exact" : "all";
+    const ord = st.tab === "and" && $("#ord", B).checked;
+    const foot = $("#infoot", B).checked;
     status("… جارٍ البحث"); const t0 = Date.now();
     try {
       let r, src = st.src;
-      if (st.oneBook) {
+      const base = { parts, join: st.tab, ordered: ord ? 1 : "", q, foot: foot ? 1 : 0, body: foot ? "" : 1 };
+      if (st.field === "com") {
+        if (st.oneBook ? st.oneBook.src !== "own" : src !== "own") return toast("التعليقات لكتب «مكتبتي»");
+        r = await searchComments(parts, st.tab, st.oneBook ? new Set([st.oneBook.id]) : st.books.size ? st.books : null);
+        src = "own";
+      } else if (st.oneBook) {
         src = st.oneBook.src;
-        if (src === "own") r = await api("search?" + qs({ q, mode, whole, books: st.oneBook.id, body: $("#infoot", B).checked ? "" : 1 }));
-        else if (src === "s4") r = await api("sh/search?" + qs({ q, mode, whole, books: st.oneBook.id, foot: $("#infoot", B).checked ? 1 : 0 }));
-        else r = await api("sh/findin?" + qs({ src, id: st.oneBook.id, q, mode }));
+        if (src === "s3") r = await api("sh/findin?" + qs({ src, id: st.oneBook.id, q, mode: st.tab === "or" ? "any" : ord ? "exact" : "all" }));
+        else r = await api("sh/psearch", Object.assign({ src, books: [st.oneBook.id], field: st.field === "titles" ? "titles" : "" }, base));
       } else {
-        // الكتب المخفية من البحث (من غرفة التحكم) لا يُبحث فيها
-        const hid = (pref("sh_hide_search", []) || []).filter(k => k.startsWith(src + ":"));
-        let pickB = st.books.size ? Array.from(st.books) : null;
-        if (hid.length) {
-          if (!pickB) pickB = st.all.filter(b => (!st.cats.size || st.cats.has(b.cat))).map(b => b.id);
-          pickB = pickB.filter(id => !hidden("search", src, id));
-        }
-        const books = pickB ? pickB.join(",") : "", cats = !books && st.cats.size ? Array.from(st.cats).join(",") : "";
-        if (st.field === "titles") {
-          if (src === "own") { r = await api("titles?" + qs({ q, cats })); r.groups.forEach(g => g.hits.forEach(h => h.snip = esc(h.t))); }
-          else r = await api("sh/search?" + qs({ q, mode, whole, books, cats, field: "titles" }));
-        } else if (src === "own") r = await api("search?" + qs({ q, mode, whole, books, cats, body: $("#infoot", B).checked ? "" : 1 }));
-        else r = await api("sh/search?" + qs({ q, mode, whole, books, cats, foot: $("#infoot", B).checked ? 1 : 0 }));
+        const sc = scope();
+        if (st.field === "titles" && src === "own") {
+          r = await api("titles?" + qs({ q, cats: (sc.cats || []).join(",") }));
+          if (sc.books) { const set = new Set(sc.books); r.groups = r.groups.filter(g => set.has(g.book)); r.hits = r.groups.reduce((n, g) => n + g.hits.length, 0); }
+          r.groups.forEach(g => g.hits.forEach(h => h.snip = esc(h.t)));
+        } else r = await api("sh/psearch", Object.assign({ src, field: st.field === "titles" ? "titles" : "" }, sc, base));
       }
-      r.src = src; r.q = q; r.ms = r.ms || Date.now() - t0;
+      if ($("#bydeath", B).checked) { // الأقدم وفاةً أولًا
+        const dn = g => { const b = st.byId.get(g.book); const v = b && (b.dn || parseInt(b.death)); return v > 0 ? v : 99999; };
+        r.groups.sort((a, b) => dn(a) - dn(b));
+      }
+      r.src = src; r.q = q; r.terms = parts.map(p => p.q).join(" ").split(/\s+/); r.ms = r.ms || Date.now() - t0;
       S.lastRes = r;
       status(`${r.hits} نتيجة في ${r.books != null ? r.books : r.groups.length} كتاب — ${r.ms} م.ث`);
+      if (!r.hits) return toast("لا نتائج لهذا البحث");
       openResults(r);
     } catch (e) { status("جاهز"); fail(e); }
   };
-  st.setSrc("own");
+  st.ready = st.setSrc("own");
 }
-// ------------------------------------------------------------------ شاشة اختيار كتاب (F10): نافذة صغيرة على اليمين بثلاثة أنظمة: مجموعات، تصفية، سابق
+// البحث في التعليقات (كتب مكتبتي)
+async function searchComments(parts, tab, only) {
+  const notes = await api("notes");
+  const ok = n => { const t = normAr((n.note || "") + " " + (n.quote || "")); const m = parts.map(p => normAr(p.q).split(/\s+/).every(w => t.includes(w))); return tab === "or" ? m.some(Boolean) : m.every(Boolean); };
+  const groups = new Map();
+  notes.filter(n => (!only || only.has(n.book)) && ok(n)).forEach(n => {
+    if (!groups.has(n.book)) groups.set(n.book, { book: n.book, title: n.title || "", hits: [] });
+    groups.get(n.book).hits.push({ pno: n.pno, snip: esc(n.note + (n.quote ? " «" + n.quote.slice(0, 120) + "»" : "")) });
+  });
+  const g = Array.from(groups.values());
+  return { groups: g, hits: g.reduce((a, x) => a + x.hits.length, 0), books: g.length };
+}
+
+// ------------------------------------------------------------------ شاشة «اختيار كتاب» (F10، أو النقر على سطح البرنامج) بهيئة الشاملة 3.65:
+// نافذة قائمة متحركة: مجموعات / تصفية / سابق، وحروف التصفية، وعدد الكتب المعروضة، والقائمة، وبطاقة الكتاب، وخانة التصفية
 function openSelBk(src) {
-  const d = $("#desk");
+  const d = $("#desk"), W = d.clientWidth, H = d.clientHeight;
   S.selWant = typeof src === "string" ? src : null;
-  const w = WM.open("selbk", { title: "اختيار كتاب", icon: "selbk", w: 340, h: d.clientHeight - 16, build: buildSelBk });
-  if (!w.reused) Object.assign(w.el.style, { top: "6px", left: (d.clientWidth - 346) + "px" });
+  const ww = Math.min(W - 12, Math.max(470, Math.round(W * .33))), hh = Math.max(300, H - 12);
+  const w = WM.open("selbk", { title: "اختيار كتاب", icon: "selbk", w: ww, h: hh, center: true, build: buildSelBk });
   if (typeof src === "string" && w.sel && w.sel.src !== src) w.sel.setSrc(src);
+  setTimeout(() => { const i = $("#sb_q", w.body); if (i) i.focus(); }, 60);
   return w;
 }
 function hidden(kind, src, id) { return (pref("sh_hide_" + kind, []) || []).indexOf(src + ":" + id) >= 0; }
 function buildSelBk(w) {
-  const st = { src: "own", mode: pref("sh_selmode", "groups"), cats: [], books: [], open: new Set(), cur: null };
+  const st = { src: "own", mode: pref("sh_selmode", "filter"), cats: [], books: [], open: new Set(), cur: null, letter: "", shown: [] };
   w.sel = st;
-  w.body.innerHTML = `<div class="srcsel" style="padding:3px"><span class="s" data-s="own">مكتبتي</span><span class="s" data-s="s4">الشاملة 4</span><span class="s" data-s="s3">3.65</span></div>
-    <div class="btnrow" style="background:#F6F1E2;border-bottom:1px solid #D8CFB6"><label><input type="radio" name="sm" value="groups"> مجموعات</label><label><input type="radio" name="sm" value="filter"> تصفية</label><label><input type="radio" name="sm" value="history"> سابق</label></div>
-    <div class="btnrow" id="sb_top"></div>
-    <div class="list" id="sb_list" style="background:#fff;border-top:1px solid #CFC6AE"></div>
-    <div class="card" id="sb_card" style="display:none;flex:none;max-height:150px;font-size:15px;border-top:1px solid #CFC6AE"></div>
-    <div class="btnrow" style="border-top:1px solid #CFC6AE"><button class="b ic" data-a="info" title="عرض / إخفاء البطاقة أسفل الشاشة">${ic("info")}</button><button class="b ic" data-a="card" title="شاشة بطاقة الكتاب">${ic("card")}</button><button class="b ic" data-a="comp" title="ضغط الشجرة (المستوى الأول فقط)">${ic("tree")}</button><input type="search" id="sb_q" placeholder="اسم كتاب" style="flex:1;min-width:60px"><button class="b ic" data-a="find" title="بحث">${ic("search")}</button></div>`;
+  const letters = "ا ب ت ث ج ح خ د ذ ر ز س ش ص ض ط ظ ع غ ف ق ك ل م ن ه و ي".split(" ");
+  w.body.innerHTML = `<div class="sel3">
+    <div class="box3 rad3"><label><input type="radio" name="sm" value="groups"> مجموعات</label><label><input type="radio" name="sm" value="filter"> تصفية</label><label><input type="radio" name="sm" value="history"> سابق</label><button class="b3" data-a="info" title="إظهار بطاقة الكتاب أسفل القائمة أو إخفاؤها">${ic("card")}</button></div>
+    <div class="box3 letters3" id="sb_let">${letters.map(l => `<button data-l="${l}">${l === "ه" ? "هـ" : l}</button>`).join("")}</div>
+    <div class="cnt3"><span>عدد الكتب المعروضة</span><b id="sb_cnt"></b><span class="grow"></span><select id="sb_src" title="المكتبة"><option value="own">مكتبتي</option><option value="s4">الشاملة 4</option><option value="s3">الشاملة 3.65</option></select></div>
+    <div class="list list3 big3" id="sb_list" tabindex="0"></div>
+    <div class="card3" id="sb_card"></div>
+    <div class="bot3"><button class="b3" data-a="clear" title="مسح التصفية">${ic("x")}</button><button class="b3" data-a="help" title="طريقة التصفية">؟</button><input type="search" id="sb_q" class="in3" placeholder="اكتب جزءًا من اسم الكتاب" style="flex:1"></div>
+  </div>`;
   const B = w.body, list = $("#sb_list", B);
+  const cardOn = () => pref("sh_selcard", true);
+  const syncCard = () => { $("#sb_card", B).style.display = cardOn() ? "" : "none"; };
+  syncCard();
   st.setSrc = async src => {
-    st.src = src;
-    $$(".srcsel .s", B).forEach(x => x.classList.toggle("on", x.dataset.s === src));
-    if (!Src.ready(src)) { await loadStatus(); if (!Src.ready(src)) { list.innerHTML = `<div class="pad note">${esc((S.status[src] || {}).err || "حدّد المسار من الخيارات")}</div>`; return; } }
+    st.src = src; $("#sb_src", B).value = src;
+    if (!Src.ready(src)) { await loadStatus(); if (!Src.ready(src)) { list.innerHTML = `<div class="pad note">${esc((S.status[src] || {}).err || "حدّد المسار من «خيارات البرنامج»")}</div>`; $("#sb_cnt", B).textContent = ""; return; } }
     list.innerHTML = `<div class="pad muted">… تحميل</div>`;
     try { st.cats = await Src.cats(src); st.books = (await Src.books(src, -1)).filter(b => !hidden("sel", src, b.id)); } catch (e) { list.innerHTML = `<div class="pad err">${esc(e.message)}</div>`; return; }
-    draw();
+    st.books.forEach(b => b._k = normAr(b.title).replace(/^ال/, ""));
+    st.sorted = st.books.slice().sort((a, b) => a._k.localeCompare(b._k, "ar"));
+    draw(); lookAsk(src);
   };
+  const select = (r, b) => {
+    $$(".row.sel", list).forEach(x => x.classList.remove("sel")); r.classList.add("sel"); st.cur = b.id; st.curB = b; showCard(b);
+  };
+  const open = b => { rememberOpen(st.src, b); openReader(st.src, b.id, null); if (pref("sh_selclose", true)) WM.close(w); };
   const row = b => {
-    const r = el(`<div class="row${st.cur === b.id ? " sel" : ""}" title="${esc(b.title + (b.author ? " — " + b.author : ""))}">${ic("selbk", 16)}<span>${esc(b.title)}</span></div>`);
-    r.onclick = () => { $$(".row.sel", list).forEach(x => x.classList.remove("sel")); r.classList.add("sel"); st.cur = b.id; st.curB = b; showCardBelow(b); };
-    r.ondblclick = () => { rememberOpen(st.src, b); openReader(st.src, b.id, null); };
-    r.oncontextmenu = e => { e.preventDefault(); r.onclick(); bookCtx(e, st.src, b); };
+    const r = el(`<div class="row${st.cur === b.id ? " sel" : ""}" data-id="${b.id}" title="${esc(b.title + (b.author ? " — " + b.author : ""))}"><span>${esc(b.title)}</span></div>`);
+    r.onclick = () => select(r, b);
+    r.ondblclick = () => open(b);
+    r.oncontextmenu = e => { e.preventDefault(); select(r, b); bookCtx(e, st.src, b); };
+    r._b = b;
     return r;
   };
-  const showCardBelow = async b => {
-    const c = $("#sb_card", B); if (c.style.display === "none") return;
-    try { const bk = await Src.book(st.src, b.id); c.textContent = `القسم: ${bk.catName || ""}\nالكتاب: ${bk.title}\nالمؤلف: ${bk.author || "—"}${bk.death ? " (ت " + bk.death + ")" : ""}\n${bk.info || ""}`; } catch (e) { c.textContent = e.message; }
+  let cardT;
+  const showCard = b => {
+    const c = $("#sb_card", B); if (!cardOn()) return;
+    clearTimeout(cardT);
+    cardT = setTimeout(async () => {
+      try { const bk = await Src.book(st.src, b.id); if (st.cur !== b.id) return; c.textContent = `${bk.catName ? "القسم: " + bk.catName + "\n" : ""}الكتاب: ${bk.title}\nالمؤلف: ${bk.author || "—"}${bk.death ? " (ت " + bk.death + ")" : ""}\n${bk.info || ""}`; } catch (e) { c.textContent = e.message; }
+    }, 150);
+  };
+  const setCount = n => $("#sb_cnt", B).textContent = n;
+  const showList = l => {
+    list.innerHTML = ""; st.shown = l;
+    const frag = document.createDocumentFragment();
+    l.slice(0, 6000).forEach(b => frag.appendChild(row(b)));
+    list.appendChild(frag); setCount(l.length);
+  };
+  const filterNow = () => {
+    const q = $("#sb_q", B).value.trim(), L = st.letter ? normAr(st.letter) : "";
+    showList(st.sorted.filter(b => (!L || b._k.startsWith(L) || normAr(b.title).startsWith(L)) && (!q || wildMatch(q, b.title))));
   };
   const draw = () => {
     $$('input[name=sm]', B).forEach(r => r.checked = r.value === st.mode);
-    const top = $("#sb_top", B); list.innerHTML = "";
+    $("#sb_let", B).style.display = st.mode === "filter" ? "" : "none";
+    $$("#sb_let button", B).forEach(x => x.classList.toggle("on", x.dataset.l === st.letter));
+    list.innerHTML = "";
     if (st.mode === "groups") {
-      top.innerHTML = `<input type="search" id="sb_g" placeholder="اسم مجموعة" style="flex:1">`;
-      $("#sb_g", B).oninput = e => { const f = normAr(e.target.value); const n = $$(".grp", list).find(x => normAr(x.dataset.n).includes(f)); if (n && f) n.scrollIntoView({ block: "start" }); };
       const by = {}; st.books.forEach(b => (by[b.cat] = by[b.cat] || []).push(b));
+      let n = 0;
       st.cats.forEach(c => {
         const l = by[c.id] || []; if (!l.length && st.src !== "own") return;
-        const open = st.open.has(c.id);
-        const g = el(`<div class="row grp" data-n="${esc(c.name)}" style="font-weight:bold">${ic("folder", 16)}<span class="tg">${open ? "▾" : "◂"}</span><span>${esc(c.name)}</span><span class="n">${l.length}</span></div>`);
-        const kids = el(`<div style="padding-right:18px;${open ? "" : "display:none"}"></div>`);
+        n += l.length;
+        const opened = st.open.has(c.id);
+        const g = el(`<div class="row grp" style="font-weight:bold">${ic("folder", 18)}<span class="tg">${opened ? "▾" : "◂"}</span><span>${esc(c.name)}</span><span class="n">${l.length}</span></div>`);
+        const kids = el(`<div style="padding-right:22px;${opened ? "" : "display:none"}"></div>`);
         g.onclick = () => { const o = kids.style.display === "none"; kids.style.display = o ? "" : "none"; $(".tg", g).textContent = o ? "▾" : "◂"; o ? st.open.add(c.id) : st.open.delete(c.id); if (o && !kids.childElementCount) l.forEach(b => kids.appendChild(row(b))); };
-        if (open) l.forEach(b => kids.appendChild(row(b)));
+        if (opened) l.forEach(b => kids.appendChild(row(b)));
         list.appendChild(g); list.appendChild(kids);
       });
-    } else if (st.mode === "filter") {
-      const letters = "ا ب ت ث ج ح خ د ذ ر ز س ش ص ض ط ظ ع غ ف ق ك ل م ن ه و ي".split(" ");
-      top.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:2px">${letters.map(l => `<button class="b" style="min-width:24px;padding:1px 4px;min-height:22px" data-l="${l}">${l}</button>`).join("")}</div>`;
-      const show = pred => { list.innerHTML = ""; const frag = document.createDocumentFragment(); st.books.filter(pred).sort((a, b) => normAr(a.title).localeCompare(normAr(b.title), "ar")).slice(0, 3000).forEach(b => frag.appendChild(row(b))); list.appendChild(frag); };
-      $$("[data-l]", top).forEach(x => x.onclick = () => { const L = normAr(x.dataset.l); show(b => { const t = normAr(b.title).replace(/^ال/, ""); return t.startsWith(L) || normAr(b.title).startsWith(L); }); });
-      st.filter = q => show(b => wildMatch(q, b.title));
-      if ($("#sb_q", B).value) st.filter($("#sb_q", B).value);
-    } else {
-      top.innerHTML = `<span class="muted mini">الكتب التي فتحتها سابقًا، الأحدث أولًا</span>`;
-      (pref("sh_hist", []) || []).filter(h => h.src === st.src).forEach(h => list.appendChild(row({ id: h.id, title: h.title, author: h.author })));
-    }
+      setCount(n);
+    } else if (st.mode === "filter") filterNow();
+    else showList((pref("sh_hist", []) || []).filter(h => h.src === st.src).map(h => ({ id: h.id, title: h.title, author: h.author })));
   };
-  $$(".srcsel .s", B).forEach(x => x.onclick = () => st.setSrc(x.dataset.s));
+  $("#sb_src", B).onchange = e => st.setSrc(e.target.value);
   $$('input[name=sm]', B).forEach(r => r.onchange = () => { st.mode = r.value; setPref("sh_selmode", st.mode); draw(); });
-  const find = () => {
-    const q = $("#sb_q", B).value.trim(); if (!q) return;
-    if (st.mode !== "filter") { st.mode = "filter"; draw(); }
-    st.filter(q);
+  $$("#sb_let button", B).forEach(x => x.onclick = () => { st.letter = st.letter === x.dataset.l ? "" : x.dataset.l; draw(); });
+  let qT;
+  $("#sb_q", B).oninput = () => { if (st.mode !== "filter") { st.mode = "filter"; setPref("sh_selmode", st.mode); draw(); return; } clearTimeout(qT); qT = setTimeout(filterNow, 80); };
+  // الأسهم تنتقل في القائمة، وEnter يفتح الكتاب المحدد
+  const move = d => {
+    const rows = $$(".row:not(.grp)", list).filter(r => r.offsetParent); if (!rows.length) return;
+    let i = rows.findIndex(r => r.classList.contains("sel")); i = Math.max(0, Math.min(rows.length - 1, i + d));
+    select(rows[i], rows[i]._b); rows[i].scrollIntoView({ block: "nearest" });
   };
-  $("#sb_q", B).onkeydown = e => { if (e.key === "Enter") find(); };
-  $("#sb_q", B).oninput = () => { if (st.mode === "filter" && st.filter) st.filter($("#sb_q", B).value); };
+  w.onKey = e => {
+    if (e.key === "ArrowDown") { e.preventDefault(); move(1); return true; }
+    if (e.key === "ArrowUp") { e.preventDefault(); move(-1); return true; }
+    if (e.key === "PageDown") { e.preventDefault(); move(12); return true; }
+    if (e.key === "PageUp") { e.preventDefault(); move(-12); return true; }
+    if (e.key === "Enter" && st.curB) { e.preventDefault(); open(st.curB); return true; }
+  };
   B.addEventListener("click", e => {
     const b = e.target.closest("button[data-a]"); if (!b) return;
-    if (b.dataset.a === "info") { const c = $("#sb_card", B); c.style.display = c.style.display === "none" ? "" : "none"; if (st.curB) showCardBelow(st.curB); }
-    else if (b.dataset.a === "card" && st.cur != null) showCard({ src: st.src, id: st.cur });
-    else if (b.dataset.a === "comp") { st.open.clear(); if (st.mode === "groups") draw(); }
-    else if (b.dataset.a === "find") find();
+    const a = b.dataset.a;
+    if (a === "info") { setPref("sh_selcard", !cardOn()); syncCard(); if (st.curB) showCard(st.curB); }
+    else if (a === "clear") { $("#sb_q", B).value = ""; st.letter = ""; draw(); $("#sb_q", B).focus(); }
+    else if (a === "help") modal("طريقة التصفية", `<div style="line-height:2">اكتب جزءًا من اسم الكتاب فتظهر الكتب التي فيها، أو اضغط حرفًا لتظهر الكتب التي تبدأ به (بلا «ال»).<br>
+      <b>*</b> أي عدد من الحروف: <code>شرح*مسلم</code><br><b>؟</b> حرف واحد<br><b>#</b> رقم<br><b>|</b> في أول الكلام: يبدأ الاسم بما بعدها: <code>|تفسير</code> — وفي آخره: ينتهي به.<br>
+      والهمزات والتاء المربوطة والألف المقصورة لا تفرّق. والأسهم للتنقل، وEnter لفتح الكتاب، والنقر المزدوج كذلك.</div>`);
   });
-  st.setSrc(typeof S.selWant === "string" ? S.selWant : "own");
+  st.setSrc(typeof S.selWant === "string" ? S.selWant : pref("sh_selsrc", "own"));
+  $("#sb_src", B).addEventListener("change", e => setPref("sh_selsrc", e.target.value));
 }
 // الحروف العامة كما في الشاملة: * أي عدد، ؟ حرف، # رقم، و| لبداية الاسم أو نهايته؛ مع تجاهل الهمزات
 function wildMatch(q, title) {
@@ -1079,7 +1239,7 @@ function rememberOpen(src, b) {
 function bookCtx(e, src, b) {
   ctxMenu(e, [["عرض الكتاب", () => { rememberOpen(src, b); openReader(src, b.id, null); }], ["عرض كامل في شاشة مستقلة", () => openReader(src, b.id, null, { full: true })],
     ["تحرير الكتاب", () => openEditorFor({ src, id: b.id, title: b.title })], ["غرفة التحكم عند هذا الكتاب", () => { const w = openCtr(src); if (w.ctr && w.ctr.goto) w.ctr.goto(b); }],
-    ["البحث في هذا الكتاب", () => openSearch({ book: { src, id: b.id, title: b.title } })], ["تصدير الكتاب…", () => openExport({ src, id: b.id, title: b.title })],
+    ["البحث في هذا الكتاب", () => openSearch({ book: { src, id: b.id, title: b.title } })], ["تصدير كتابًا للشاملة 3.65 (bok)", () => quickExport({ src, id: b.id, title: b.title }, "bok")], ["تصدير EPUB", () => quickExport({ src, id: b.id, title: b.title }, "epub")], ["تصدير بخيارات…", () => openExport({ src, id: b.id, title: b.title })],
     ["بطاقة الكتاب", () => showCard({ src, id: b.id })], ["استيراد إلى مكتبتي", src === "own" ? null : async () => { const c = await chooseCat(`استيراد «${b.title}» إلى مكتبتي.`); if (c !== null) watchJob((await api("sh/import", { src, ids: [b.id], cat: c })).job, "استيراد"); }],
     ["نسخ اسم الكتاب", () => navigator.clipboard.writeText(b.title).then(() => toast("نُسخ"))]].filter(x => x[1]));
 }
@@ -1258,11 +1418,13 @@ function openEditorFor(b) {
 class Editor {
   constructor(w) {
     this.w = w; this.pno = 0; this.dirty = false; this.find = null;
-    w.body.innerHTML = `<div class="reader">
-      <div class="tree"><div class="ph">العناوين الجانبية<span class="sp"></span><span class="muted mini tcount"></span></div><div class="list tlist"></div>
+    w.body.innerHTML = `<div class="reader editor3">
+      <div class="tree"><div class="ph">الفهرسة والتحرير: العناوين<span class="sp"></span><span class="muted mini tcount"></span></div><div class="list tlist"></div>
         <div class="btnrow"><input type="text" class="tt" placeholder="نص العنوان" style="flex:1;min-width:80px"><button class="b ic" data-t="ren" title="تسمية العنوان المختار بالنص المكتوب">${ic("edit")}</button><button class="b ic" data-t="new" title="إضافة النص المكتوب عنوانًا عند الصفحة الحالية">${ic("plus")}</button></div>
         <div class="btnrow"><button class="b ic" data-t="up" title="أعلى">${ic("up")}</button><button class="b ic" data-t="down" title="أسفل">${ic("down")}</button><button class="b" data-t="in" title="مستوى فرعي">←</button><button class="b" data-t="out" title="مستوى أعلى">→</button><button class="b ic" data-t="del" title="حذف العنوان">${ic("x")}</button><button class="b ic" data-t="clear" title="حذف كل العناوين">${ic("trash")}</button><button class="b" data-t="auto" title="فهرسة آلية من جديد">آلي</button></div>
-        <div class="btnrow"><input type="search" class="tq" placeholder="بحث عن عنوان" style="flex:1"></div></div>
+        <div class="btnrow"><input type="search" class="tq" placeholder="بحث في العناوين (يدعم * و|)" style="flex:1"></div>
+        <div class="btnrow"><button class="b" data-x="find" style="flex:1" title="بحث في نص الكتاب للفهرسة: ابحث (F4) ثم اجعل النتيجة عنوانًا بـ F7 أو F8">${ic("search")} بحث للفهرسة</button><button class="b" data-x="next" title="البحث عن التالي (F4)">التالي F4</button></div>
+        <div class="mini muted" style="padding:2px 6px">ظلّل نص العنوان في الصفحة ثم: F8 عنوان رئيس • F7 عنوان فرعي • F9 عنوان مناسب</div></div>
       <div class="text"><div class="bhead"></div>
         <textarea class="etext" spellcheck="false" style="flex:1;border:0;resize:none;padding:12px 18px;font-family:var(--tfont);font-size:var(--tsize);line-height:var(--tline);background:#fff;color:#111;direction:rtl;outline:none"></textarea>
         <div class="navbar">
@@ -1281,6 +1443,7 @@ class Editor {
     this.ta.oninput = () => { this.dirty = true; };
     $$(".navbar [data-c]", w.body).forEach(b => b.onclick = () => this.cmd(b.dataset.c));
     $$("[data-t]", w.body).forEach(b => b.onclick = () => this.tcmd(b.dataset.t));
+    $$("[data-x]", w.body).forEach(b => b.onclick = () => b.dataset.x === "find" ? this.findDlg(false) : this.findNext());
     $(".tq", w.body).oninput = () => this.drawTree();
     $(".ea", w.body).onchange = e => setPref("sh_autosave", e.target.checked);
     w.onKey = e => {
@@ -1439,22 +1602,20 @@ class Editor {
     toast(`استُبدلت ${r.count} مرة في ${r.pages} صفحة`); this.go(this.pno);
   }
 }
-// أدوات التنظيف والإصلاح نفسها التي في «مكتبتي الشاملة» (الحواشي، الرموز، المسافات، الإملاء، ما بعد التعرف الضوئي…)
-function openClean(id, title) {
-  WM.open("clean:" + id, { title: "أدوات التنظيف: " + (title || ""), icon: "palette", w: 980, h: 680, center: true, build: w => { w.body.innerHTML = `<iframe class="ext" src="/index.html?embed=1#fix:${id}"></iframe>`; } });
-}
-
 // ------------------------------------------------------------------ الخيارات
-function openOptions(tab = "look") {
+function openOptions(tab = "fc") {
+  if (tab === "font" || tab === "ui") tab = tab === "font" ? "fc" : "misc";
   const w = WM.open("options", { title: "خيارات البرنامج", icon: "options", w: 860, h: 620, center: true, build: buildOptions });
   w.opt.show(tab);
 }
 function buildOptions(w) {
   const st = {}; w.opt = st;
-  w.body.innerHTML = `<div class="tabs"><span class="tab" data-t="look">${ic("palette", 16)} الألوان والخلفيات</span><span class="tab" data-t="font">${ic("font", 16)} الخطوط</span><span class="tab" data-t="paths">${ic("s4", 16)} المسارات والمكتبات</span><span class="tab" data-t="ui">${ic("bar2", 16)} الواجهة</span></div><div class="tabbody pad" id="ob"></div>`;
+  w.body.innerHTML = `<div class="tabs"><span class="tab" data-t="fc">${ic("font", 16)} خطوط وألوان</span><span class="tab" data-t="misc">${ic("bar2", 16)} متنوع</span><span class="tab" data-t="look">${ic("palette", 16)} الهيئات والخلفيات</span><span class="tab" data-t="paths">${ic("s4", 16)} المسارات والمكتبات</span></div><div class="tabbody pad" id="ob"></div>`;
   const ob = $("#ob", w.body);
   st.show = async t => {
     st.t = t; $$(".tabs .tab", w.body).forEach(x => x.classList.toggle("on", x.dataset.t === t));
+    if (t === "fc") { drawFontsColors(ob, st); return; }
+    if (t === "misc") { drawMisc(ob); return; }
     if (t === "look") {
       const cur = pref("sh_theme", "orig"), cus = pref("sh_custom", {}) || {};
       ob.innerHTML = `<fieldset><legend>الهيئات الجاهزة (يبدأ البرنامج بالأصلية حتى تختار غيرها)</legend><div class="themes">${THEMES.map(t => {
@@ -1477,7 +1638,7 @@ function buildOptions(w) {
       const fams = Array.from(new Set(["Traditional Arabic", "Simplified Arabic", "Arabic Typesetting", "Sakkal Majalla", "Amiri", "Scheherazade", "Lateef", "Markazi", "Naskh", "Noto Kufi", "Tajawal"].concat(user, sys)));
       ob.innerHTML = `<fieldset><legend>خط النص</legend>
         <div class="field"><label>الخط</label><select id="ff" style="min-width:260px">${fams.map(x => `<option ${x === f.tfont ? "selected" : ""} style="font-family:'${esc(x)}'">${esc(x)}</option>`).join("")}</select><button class="b" id="fadd">${ic("plus")} إضافة خط من ملف…</button></div>
-        <div class="field"><label>حجم النص</label><input type="range" id="fs" min="12" max="48" value="${f.tsize}"><span id="fsv">${f.tsize}</span></div>
+        <div class="field"><label>حجم النص</label><input type="range" id="fs" min="12" max="120" value="${f.tsize}"><span id="fsv">${f.tsize}</span></div>
         <div class="field"><label>تباعد الأسطر</label><input type="range" id="fl" min="1.2" max="2.6" step=".05" value="${f.tline}"><span id="flv">${f.tline}</span></div>
         <div class="field"><label>حجم الحواشي</label><input type="range" id="fo" min="11" max="40" value="${f.fsize}"><span id="fov">${f.fsize}</span></div></fieldset>
         <div class="preview"><p style="margin:0">قَالَ ابْنُ مَهْدِيٍّ: كُتُبُهُ صِحَاحٌ. ﴿وَقُلْ رَبِّ زِدْنِي عِلْمًا﴾ (1)</p><div style="border-top:1px solid #777;width:35%;margin:.6em 0 .3em"></div><p style="font-size:var(--fsize);color:var(--foot);margin:0">(1) سورة طه: 114.</p></div>
@@ -1676,9 +1837,446 @@ function openClip() {
   } });
 }
 
-// ------------------------------------------------------------------ الاستيراد والبحث الخارجيان (الصفحات نفسها التي نجحت في «مكتبتي الشاملة»)
-function openXImport() { WM.open("ximport", { title: "الاستيراد الخارجي — مصادر الكتب", icon: "globe", max: true, build: w => { w.body.innerHTML = `<iframe class="ext" src="/index.html?embed=1#sources"></iframe>`; } }); }
-function openXSearch() { WM.open("xsearch", { title: "البحث الخارجي", icon: "xsearch", max: true, build: w => { w.body.innerHTML = `<iframe class="ext" src="/index.html?embed=1#xsearch"></iframe>`; } }); }
+// ------------------------------------------------------------------ التكبير: Ctrl+عجلة الفأرة تكبّر خط النص وحده، والشريط ثابت (إلا إن اخترت غير ذلك في الخيارات)
+function zoomText(d) {
+  const f = Object.assign({}, DEFAULT_FONT, pref("sh_font", {}));
+  if (d === 0) { f.tsize = DEFAULT_FONT.tsize; f.fsize = DEFAULT_FONT.fsize; }
+  else { f.tsize = Math.max(10, Math.min(FONT_MAX, f.tsize + d)); f.fsize = Math.max(9, Math.min(FONT_MAX, Math.round(f.tsize * .8))); }
+  setPref("sh_font", f); applyLook(); status("حجم خط النص: " + f.tsize);
+}
+function zoomUi(d) {
+  const s = d === 0 ? 1 : Math.max(.8, Math.min(2.2, Math.round((pref("sh_uiscale", 1) + d * .1) * 10) / 10));
+  setPref("sh_uiscale", s); applyLook(); status("حجم الواجهة: " + Math.round(s * 100) + "%");
+}
+addEventListener("wheel", e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault(); // لا يكبر المتصفح الصفحة كلها
+  const d = e.deltaY < 0 ? 1 : -1;
+  zoomText(d * 2);
+  if (pref("sh_wheelui", false)) zoomUi(d);
+}, { passive: false });
+addEventListener("keydown", e => {
+  if (!e.ctrlKey || e.altKey) return;
+  if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") { e.preventDefault(); zoomText(2); if (pref("sh_wheelui", false)) zoomUi(1); }
+  else if (e.key === "-" || e.code === "NumpadSubtract") { e.preventDefault(); zoomText(-2); if (pref("sh_wheelui", false)) zoomUi(-1); }
+  else if (e.key === "0" || e.code === "Numpad0") { zoomText(0); zoomUi(0); } // ويُرجع المتصفح حجمه الأصلي أيضًا
+}, true);
+
+// ------------------------------------------------------------------ مظهر الشاملة 4: يُسأل عنه أول مرة
+async function lookAsk(src) {
+  if (src !== "s4" || pref("sh_s4look", "") || S.lookAsked) return;
+  S.lookAsked = true;
+  const v = await modal("مظهر الشاملة 4", `<div style="line-height:2">كيف تريد أن تظهر كتب الشاملة 4 في هذا البرنامج؟<br>
+    <b>مظهر الشاملة 3.65</b>: ألوانها وإطاراتها الأصلية كما عرفتها.<br><b>المظهر الحالي</b>: الهيئة التي اخترتها للبرنامج.<br><span class="muted mini">تغيّره متى شئت من «خيارات البرنامج ← متنوع».</span></div>`,
+    [["مظهر الشاملة 3.65", "orig", 1], ["المظهر الحالي", "cur"]], 520);
+  setPref("sh_s4look", v || "cur"); applyLook();
+}
+
+// ------------------------------------------------------------------ نافذة الخط (كنافذة الخط في الشاملة 3.65، والأحجام حتى 120)
+const FONT_MAX = 120;
+const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 56, 64, 72, 84, 96, 108, 120];
+async function sysFonts() {
+  if (S.fonts) return S.fonts;
+  let sys = []; try { sys = await api("sh/sysfonts"); } catch (e) { }
+  let user = []; try { user = (await api("fonts")).map(x => x.family || x.name).filter(Boolean); } catch (e) { }
+  S.fonts = Array.from(new Set(["Traditional Arabic", "Simplified Arabic", "Arabic Typesetting", "Sakkal Majalla", "KFGQPC Uthman Taha Naskh", "Amiri", "Scheherazade", "Lateef", "Markazi", "Naskh", "Noto Kufi", "Tajawal"].concat(user, sys)));
+  return S.fonts;
+}
+async function fontDlg(cur) {
+  const fams = await sysFonts();
+  const c = Object.assign({ f: "Traditional Arabic", s: 22, b: false, i: false }, cur);
+  const html = `<div class="fdlg">
+    <div><label>الخط:</label><input type="text" id="fdf" value="${esc(c.f)}"><div class="list fl" id="fdfl">${fams.map(x => `<div class="row${x === c.f ? " sel" : ""}" data-v="${esc(x)}" style="font-family:'${esc(x)}'">${esc(x)}</div>`).join("")}</div></div>
+    <div><label>نمط الخط:</label><input type="text" id="fds" readonly value=""><div class="list fl" id="fdsl">${[["0", "عادي"], ["b", "عريض"], ["i", "مائل"], ["bi", "عريض مائل"]].map(([v, n]) => `<div class="row" data-v="${v}">${n}</div>`).join("")}</div></div>
+    <div><label>الحجم:</label><input type="number" id="fdz" min="6" max="${FONT_MAX}" value="${c.s}"><div class="list fl" id="fdzl">${FONT_SIZES.map(z => `<div class="row${z === c.s ? " sel" : ""}" data-v="${z}">${z}</div>`).join("")}</div></div>
+    <fieldset class="fprev"><legend>مثال</legend><div id="fdp">AaBb ابجهوز — قَالَ رَسُولُ اللَّهِ</div></fieldset></div>`;
+  let style = (c.b ? "b" : "") + (c.i ? "i" : "") || "0";
+  const res = modal("الخط", html, [["موافق", d => ({ f: $("#fdf", d).value.trim() || c.f, s: Math.max(6, Math.min(FONT_MAX, +$("#fdz", d).value || c.s)), b: style.includes("b"), i: style.includes("i") }), 1], ["إلغاء", null]], 760);
+  const d = $("#dlg");
+  const prev = () => { const p = $("#fdp", d); p.style.fontFamily = `'${$("#fdf", d).value}'`; p.style.fontSize = Math.min(72, +$("#fdz", d).value || 22) + "px"; p.style.fontWeight = style.includes("b") ? "bold" : "normal"; p.style.fontStyle = style.includes("i") ? "italic" : "normal"; $("#fds", d).value = { "0": "عادي", b: "عريض", i: "مائل", bi: "عريض مائل" }[style]; $$("#fdsl .row", d).forEach(r => r.classList.toggle("sel", r.dataset.v === style)); };
+  $$("#fdfl .row", d).forEach(r => r.onclick = () => { $("#fdf", d).value = r.dataset.v; $$("#fdfl .row", d).forEach(x => x.classList.toggle("sel", x === r)); prev(); });
+  $$("#fdsl .row", d).forEach(r => r.onclick = () => { style = r.dataset.v; prev(); });
+  $$("#fdzl .row", d).forEach(r => r.onclick = () => { $("#fdz", d).value = r.dataset.v; $$("#fdzl .row", d).forEach(x => x.classList.toggle("sel", x === r)); prev(); });
+  $("#fdf", d).oninput = () => { const f = normAr($("#fdf", d).value).toLowerCase(); const r = $$("#fdfl .row", d).find(x => x.dataset.v.toLowerCase().startsWith(f)); if (r) r.scrollIntoView({ block: "nearest" }); prev(); };
+  $("#fdz", d).oninput = prev;
+  prev();
+  const s = $("#fdfl .row.sel", d); if (s) s.scrollIntoView({ block: "center" });
+  return res;
+}
+// الخطوط والألوان كما في «خيارات البرنامج» في الشاملة 3.65
+const FONT_SLOTS = [["text", "خط عرض النصوص"], ["foot", "خط الهوامش"], ["card", "الخط القياسي المستخدم في البطاقات ونحوها"], ["tree", "خط شجرة الكتب والعناوين"]];
+const COLOR_SLOTS = [["--ink", "لون النص", "#1A1A1A"], ["--hlink", "لون كلمات البحث", "#E00000"], ["--paper", "لون خلفية النص", "#FFFDF5"], ["--aya", "لون الآيات الكريمة", "#006400"], ["--com", "لون التعليق", "#000000"], ["--head", "لون العناوين", "#8B0000"], ["--comb", "لون خلفية التعليق", "#FFFFFF"], ["--editbg", "لون خلفية التحرير", "#FFFFFF"]];
+function fontOf(slot) {
+  const f = Object.assign({}, DEFAULT_FONT, pref("sh_font", {}));
+  if (slot === "text") return { f: f.tfont, s: f.tsize, b: !!f.tbold, i: !!f.titalic };
+  if (slot === "foot") return { f: f.ffont || f.tfont, s: f.fsize, b: false, i: false };
+  const x = pref(slot === "card" ? "sh_cfont" : "sh_trfont", null);
+  return Object.assign(slot === "card" ? { f: f.tfont, s: 18 } : { f: f.tfont, s: 19 }, x || {});
+}
+function setFontOf(slot, v) {
+  const f = Object.assign({}, DEFAULT_FONT, pref("sh_font", {}));
+  if (slot === "text") { f.tfont = v.f; f.tsize = v.s; f.tbold = v.b; f.titalic = v.i; setPref("sh_font", f); }
+  else if (slot === "foot") { f.ffont = v.f; f.fsize = v.s; setPref("sh_font", f); }
+  else setPref(slot === "card" ? "sh_cfont" : "sh_trfont", v);
+  applyLook();
+}
+function drawFontsColors(ob, st) {
+  const cols = pref("sh_colors", {}) || {};
+  ob.innerHTML = `<fieldset class="dash"><legend>خطوط</legend><div class="fc2">${FONT_SLOTS.map(([k, n]) => { const f = fontOf(k); return `<div class="fcrow"><button class="b" data-font="${k}" title="اختيار الخط">${ic("font")}</button><span>${n}</span><span class="muted mini" style="font-family:'${esc(f.f)}'">${esc(f.f)} ${f.s}</span></div>`; }).join("")}</div>
+      <div class="fcrow"><label><input type="checkbox" id="uibig" ${pref("sh_uibig", true) ? "checked" : ""}> تكبير خط واجهات البرنامج</label><span class="grow"></span><span>تباعد الأسطر</span><input type="range" id="tline" min="1.2" max="2.8" step=".05" value="${Object.assign({}, DEFAULT_FONT, pref("sh_font", {})).tline}"></div></fieldset>
+    <fieldset class="dash"><legend>ألوان</legend><div class="fc2">${COLOR_SLOTS.map(([k, n, def]) => `<div class="fcrow"><span>${n}</span><span class="grow"></span><input type="color" data-k="${k}" value="${cols[k] || def}"></div>`).join("")}</div></fieldset>
+    <div class="btnrow" style="justify-content:center;gap:30px"><button class="b" id="fcdef">افتراضي</button><button class="b" id="fcapp">تطبيق</button><button class="b pri" id="fcok">موافق</button></div>`;
+  $$("[data-font]", ob).forEach(b => b.onclick = async () => { const v = await fontDlg(fontOf(b.dataset.font)); if (v) { setFontOf(b.dataset.font, v); drawFontsColors(ob, st); } });
+  $("#uibig", ob).onchange = e => { setPref("sh_uibig", e.target.checked); applyLook(); };
+  $("#tline", ob).oninput = e => { const f = Object.assign({}, DEFAULT_FONT, pref("sh_font", {})); f.tline = +e.target.value; setPref("sh_font", f); applyLook(); };
+  $$("input[type=color]", ob).forEach(i => i.oninput = () => { const c = Object.assign({}, pref("sh_colors", {})); c[i.dataset.k] = i.value; setPref("sh_colors", c); applyLook(); });
+  $("#fcdef", ob).onclick = () => { setPref("sh_colors", {}); setPref("sh_font", {}); setPref("sh_cfont", null); setPref("sh_trfont", null); applyLook(); drawFontsColors(ob, st); };
+  $("#fcapp", ob).onclick = () => { applyLook(); toast("طُبّقت الخطوط والألوان"); };
+  $("#fcok", ob).onclick = () => { applyLook(); const w = WM.wins.get("options"); if (w) WM.close(w); };
+}
+function drawMisc(ob) {
+  ob.innerHTML = `<fieldset><legend>التكبير بعجلة الفأرة (Ctrl + العجلة، أو Ctrl و + و −، وCtrl+0 للإرجاع)</legend>
+      <div class="field"><label><input type="radio" name="wz" value="0" ${pref("sh_wheelui", false) ? "" : "checked"}> يكبر خط النص وحده، والشريط والرموز ثابتة (المختار)</label></div>
+      <div class="field"><label><input type="radio" name="wz" value="1" ${pref("sh_wheelui", false) ? "checked" : ""}> يكبر خط النص والواجهة معًا</label></div>
+      <div class="field"><label>حجم الواجهة (القوائم والأزرار والشاشات)</label><input type="range" id="uisc" min=".8" max="2.2" step=".1" value="${pref("sh_uiscale", 1)}"><span id="uiscv">${Math.round(pref("sh_uiscale", 1) * 100)}%</span><button class="b" id="uisr">100%</button></div></fieldset>
+    <fieldset><legend>الأشرطة والرموز</legend><div class="field"><label><input type="checkbox" id="ub2" ${pref("sh_bar2", true) ? "checked" : ""}> إظهار الشريط الإضافي (المكتبات، الاستيراد والبحث الخارجي)</label></div>
+      <div class="field"><label>حجم رموز الشريط</label><input type="range" id="uico" min="16" max="56" value="${pref("sh_ico", 26)}"><span id="uicov">${pref("sh_ico", 26)}</span></div></fieldset>
+    <fieldset><legend>العرض</legend><div class="field"><label><input type="checkbox" id="utree" ${pref("sh_tree", true) ? "checked" : ""}> إظهار شجرة العناوين في شاشة العرض</label></div>
+      <div class="field"><label><input type="checkbox" id="udesk" ${pref("sh_deskclick", true) ? "checked" : ""}> النقر على سطح البرنامج يفتح «اختيار كتاب»</label></div>
+      <div class="field"><label><input type="checkbox" id="uselc" ${pref("sh_selclose", true) ? "checked" : ""}> إغلاق «اختيار كتاب» بعد فتح الكتاب</label></div>
+      <div class="field"><label>مظهر كتب الشاملة 4</label><select id="us4l"><option value="">اسألني</option><option value="orig">مظهر الشاملة 3.65 الأصلي</option><option value="cur">المظهر الحالي</option></select></div>
+      <div class="field"><label>عدد الكتب في قائمة «سابق»</label><input type="number" id="uhist" min="10" max="255" value="${pref("sh_histmax", 60)}"></div>
+      <div class="field"><label>حد تقسيم النص الملصوق (حرف لكل صفحة)</label><input type="number" id="usplit" min="200" max="20000" value="${pref("sh_split", 1000)}"></div></fieldset>`;
+  $$("input[name=wz]", ob).forEach(r => r.onchange = () => setPref("sh_wheelui", r.value === "1"));
+  $("#uisc", ob).oninput = e => { setPref("sh_uiscale", +e.target.value); $("#uiscv", ob).textContent = Math.round(e.target.value * 100) + "%"; applyLook(); };
+  $("#uisr", ob).onclick = () => { zoomUi(0); drawMisc(ob); };
+  $("#us4l", ob).value = pref("sh_s4look", "");
+  $("#us4l", ob).onchange = e => { setPref("sh_s4look", e.target.value); applyLook(); };
+  $("#udesk", ob).onchange = e => setPref("sh_deskclick", e.target.checked);
+  $("#uselc", ob).onchange = e => setPref("sh_selclose", e.target.checked);
+  $("#uhist", ob).onchange = e => setPref("sh_histmax", Math.max(10, Math.min(255, +e.target.value || 60)));
+  $("#usplit", ob).onchange = e => setPref("sh_split", Math.max(200, +e.target.value || 1000));
+  $("#ub2", ob).onchange = e => { setPref("sh_bar2", e.target.checked); applyLook(); Menu.build(); };
+  $("#uico", ob).oninput = e => { setPref("sh_ico", +e.target.value); $("#uicov", ob).textContent = e.target.value; applyLook(); };
+  $("#utree", ob).onchange = e => { setPref("sh_tree", e.target.checked); WM.wins.forEach(x => x.reader && x.reader.root.classList.toggle("notree", !e.target.checked)); };
+}
+
+// ------------------------------------------------------------------ التصدير المباشر بنقرة (الشاملة 3.65 أو EPUB) من أي كتاب، ومنه كتب الشاملة 4
+async function quickExport(b, fmt) {
+  if (!b) return toast("لا كتاب");
+  toast(`يُصدَّر «${b.title || ""}» ${fmt === "bok" ? "كتابًا للشاملة 3.65" : "EPUB"} مع بطاقته…`);
+  try {
+    const st = await api("sh/export", { src: b.src, ids: [b.id], fmt, tash: true, foot: true, toc: true });
+    const j = await waitJob(st.job, m => status("⏳ " + m));
+    status("جاهز");
+    const f = j.items.find(i => !i.error), bad = j.items.find(i => i.error);
+    if (bad) return modal("تعذر التصدير", `<div class="err">${esc(bad.error)}</div>`);
+    const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + " م.ب" : Math.max(1, Math.round(n / 1024)) + " ك.ب";
+    const v = await modal("تم التصدير", `<div>${esc(f.name)} — ${kb(f.size)}</div><div class="muted mini" style="direction:ltr;text-align:left">${esc(f.path)}</div>`, [["فتح المجلد", "open", 1], ["إغلاق", null]]);
+    if (v === "open") api("reveal", { path: f.path }).catch(fail);
+  } catch (e) { fail(e); }
+}
+
+// ------------------------------------------------------------------ أدوات التنظيف والإصلاح (داخل هذا البرنامج)
+function openClean(id, title) {
+  WM.open("clean:" + id, { title: "أدوات التنظيف والإصلاح: " + (title || ""), icon: "palette", w: 900, h: 680, center: true, build: w => {
+    const o = pref("fix_ops", null) || {}, q = o.quran || {};
+    const ck = (k, on, l) => `<div><label><input type="checkbox" id="fx${k}" ${on ? "checked" : ""}> ${l}</label></div>`;
+    w.body.innerHTML = `<div class="pad" style="flex:1">
+      <fieldset><legend>الفقرات والأسطر</legend>${ck("rf", o.reflow !== false, "ربط الأسطر المكسورة في فقرات")}${ck("st", o.stray !== false, "الحروف والكلمات المبعثرة في سطر وحدها تُرد إلى مكانها أو تُحذف")}${ck("pu", o.punct !== false, "علامات الترقيم المنفصلة تُلحق بما قبلها، والرموز المتفرقة تُحذف")}${ck("cl", o.clean !== false, "تنظيف المحارف الخفية والفراغات الزائدة والمسافة قبل علامات الترقيم")}${ck("hd", !!o.headers, "حذف الرؤوس والتذييلات المتكررة")}</fieldset>
+      <fieldset><legend>الحواشي المتداخلة مع المتن</legend><div class="field"><select id="fxft"><option value="off">لا تغيّر</option><option value="move">انقلها إلى أسفل الصفحة</option><option value="inplace">اعزلها بخط في مكانها</option><option value="remove">احذف الحواشي</option></select></div>${ck("rr", !!o.refs, "توحيد أرقام الإحالات في المتن إلى (1)")}</fieldset>
+      <fieldset><legend>كتاب محوَّل من صور</legend>${ck("oc", !!o.ocr, "إصلاح ما يفسده التحويل: أرقام الصفحات المنفردة، والأسطر التائهة، والكلمة القافزة")}${ck("ot", o.ocrToc !== false, "مع فهرس من عناوين الكتاب")}</fieldset>
+      <fieldset><legend>الآيات والإملاء</legend>${ck("qo", !!q.on, "تدقيق الآيات بتشكيل المصحف وبين القوسين ﴿ ﴾")}${ck("sp", !!o.spell, "تصحيح إملائي يتعلم من الكتاب نفسه (ه/ة، ى/ي، الهمزات)")}</fieldset>
+      <div class="btnrow"><button class="b pri" id="fxp">افحص وأحصِ</button><button class="b" id="fxa" disabled>طبّق على الكتاب كله</button><button class="b" id="fxu">↶ تراجع عن آخر إصلاح</button></div>
+      <div id="fxo" class="muted">أولًا «افحص»: أعرض لك ما وجدت وعينة قبل وبعد، ولا يتغير شيء حتى تضغط «طبّق». ويُحفظ الأصل للتراجع.</div></div>`;
+    const B = w.body;
+    $("#fxft", B).value = o.foot || "off";
+    const read = () => { const v = k => $("#fx" + k, B).checked; return { reflow: v("rf"), stray: v("st"), punct: v("pu"), clean: v("cl"), headers: v("hd"), foot: $("#fxft", B).value, refs: v("rr"), ocr: v("oc"), ocrToc: v("ot"), ocrDrop: false, spell: v("sp"), ai: false, quran: { on: v("qo"), tashkeel: true, brackets: true, ref: false, unmarked: true } }; };
+    $$("input,select", B).forEach(x => x.addEventListener("change", () => { $("#fxa", B).disabled = true; }));
+    $("#fxp", B).onclick = async () => {
+      const out = $("#fxo", B); out.innerHTML = "… يُفحص الكتاب صفحة صفحة";
+      const ops = read(); setPref("fix_ops", ops);
+      try {
+        const r = await api("x/fix/preview", { book: id, ops }), s = r.stats || {};
+        const rows = [["سطرًا مكسورًا وُصل", s.joined], ["حرفًا أو كلمة مبعثرة", s.stray], ["علامة ترقيم منفصلة", s.punct], ["رمزًا غريبًا", s.symbols], ["محرفًا خفيًا", s.invisible], ["موضع فراغات", s.spaces], ["كتلة حاشية متداخلة", s.notes], ["آية وُجدت", s.quranFound], ["آية ستتغير", s.quranChanged], ["تصحيحًا إملائيًا", r.spellCount], ["رقم صفحة منفردًا", s.ocrPageNums], ["كلمة قافزة رُدّت", s.ocrPlaced]].filter(x => x[1]);
+        out.innerHTML = `<div class="ok"><b>في ${r.pages} صفحة — ستتغير ${r.changed} صفحة</b></div><div>${rows.map(([l, n]) => `<span class="note" style="display:inline-block;margin:2px">${n} ${l}</span>`).join("") || "لم أجد ما يحتاج إصلاحًا بهذه الخيارات."}</div>`
+          + (r.sample || []).slice(0, 3).map(x => `<div class="fxs"><div class="mini">صفحة ${esc(x.label)}</div><div class="fxc"><pre>${esc(x.before)}</pre><pre>${esc(x.after)}</pre></div></div>`).join("");
+        $("#fxa", B).disabled = !r.changed && !(r.toc && r.toc.length); $("#fxa", B).textContent = `طبّق على ${r.changed} صفحة`;
+      } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    };
+    $("#fxa", B).onclick = async () => {
+      try { const r = await api("x/fix/apply", { book: id, ops: read() }); toast(`أُصلحت ${r.changed} صفحة`); reloadOwn(id); $("#fxa", B).disabled = true; } catch (e) { fail(e); }
+    };
+    $("#fxu", B).onclick = async () => {
+      if (!await modal("تراجع", "إعادة الكتاب إلى ما كان عليه قبل آخر إصلاح شامل؟", [["تراجع", true, 1], ["إلغاء", null]])) return;
+      try { const r = await api("x/fix/undo", { book: id }); toast(`أُعيدت ${r.pages} صفحة`); reloadOwn(id); } catch (e) { fail(e); }
+    };
+  } });
+}
+function reloadOwn(id) { WM.wins.forEach(w => { if (w.reader && w.reader.src === "own" && w.reader.id === id) w.reader.open("own", id, w.reader.pno, w.reader.hl); if (w.editor && w.editor.id === id) { w.editor.dirty = false; w.editor.open(id, w.editor.pno); } }); }
+
+// ------------------------------------------------------------------ المكتبات الخارجية (استيراد وبحث) — شاشة خاصة بهذا البرنامج بهيئة الشاملة 3.65
+// المصادر: الشاملة الرسمية، تراث، الشاملة الذهبية (EPUB)، صفحات — هنداوي (EPUB)، جامع الكتب الإسلامية، ومكتبة مدرسة الفقاهة (بحث في النصوص)
+const GS_API = "https://api.goldenshamela.com/api", KTB_API = "https://backend.ketabonline.com/api/v2";
+const XSRC = [
+  { id: "shamela", name: "المكتبة الشاملة الرسمية", modes: ["titles", "authors", "content"], cats: true },
+  { id: "turath", name: "تراث (turath.io)", modes: ["titles", "authors", "content"], cats: true },
+  { id: "golden", name: "الشاملة الذهبية (EPUB)", modes: ["titles", "authors"] },
+  { id: "safahat", name: "صفحات — مؤسسة هنداوي (EPUB)", modes: ["titles", "authors"] },
+  { id: "ketab", name: "جامع الكتب الإسلامية", modes: ["titles", "authors"] },
+  { id: "eshia", name: "مكتبة مدرسة الفقاهة", modes: ["content"] },
+];
+const XLINKS = [["مستودع الشاملة القديمة (كتب bok)", "https://old.shamela.ws/"], ["مكتبة العتبة العباسية", "https://alkafeel.net/library/"], ["شبكة رافد — الكتب", "https://www.rafed.net/books"]];
+const XMODE = { titles: "الكتب", authors: "المؤلفون", content: "النصوص" };
+async function px3(url, form) {
+  const r = await fetch("/api/proxy?url=" + encodeURIComponent(url) + (form ? "&form=" + encodeURIComponent(form) : ""));
+  if (!r.ok) throw new Error("الموقع أجاب بالرمز " + r.status);
+  return r.text();
+}
+async function pxj3(url) { for (let i = 0; i < 3; i++) { try { return JSON.parse(await px3(url)); } catch (e) { if (i === 2) throw e; await new Promise(r => setTimeout(r, 900 * (i + 1))); } } }
+const stripH3 = s => String(s || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&#039;/g, "'").replace(/\s+/g, " ").trim();
+function openXImport() { return openXLib("titles"); }
+function openXSearch() { return openXLib("content"); }
+function openXLib(mode) {
+  const d = $("#desk"), W = d.clientWidth, H = d.clientHeight;
+  const w = WM.open("xlib", { title: "المكتبات الخارجية — الاستيراد والبحث", icon: "globe", w: Math.min(W - 12, Math.max(980, Math.round(W * .86))), h: Math.min(H - 10, Math.max(560, Math.round(H * .92))), center: true, build: buildXLib });
+  if (mode && w.xl) w.xl.setMode(mode);
+  return w;
+}
+function buildXLib(w) {
+  const st = { src: pref("sh_xsrc", "shamela"), mode: "titles", items: [], page: 1, author: null, cat: null, sel: new Set() };
+  w.xl = st;
+  w.body.innerHTML = `<div class="s3 x3">
+   <div class="s3col">
+     <div class="hd3"><b>المصدر</b></div>
+     <div class="box3" id="xsrcs">${XSRC.map(s => `<div class="xs3"><label><input type="radio" name="xsrc" value="${s.id}"> ${s.name}</label></div>`).join("")}</div>
+     <div class="hd3"><b>مواقع تُفتح في المتصفح</b></div>
+     <div class="box3">${XLINKS.map(([n, u]) => `<div class="xs3"><a href="#" data-url="${u}">${n}</a></div>`).join("")}<div class="muted mini">ما تنزّله منها تستورده من «شاشات ← استيراد ملفات».</div></div>
+     <div class="note mini" id="xhelp"></div>
+   </div>
+   <div class="s3col" style="grid-column:span 2">
+     <div class="box3 rad3" id="xmodes"></div>
+     <div class="top3"><input type="search" id="xq" class="in3" style="flex:1"><button class="b3" id="xgo" title="بحث">${ic("search")}</button><select id="xcat" style="max-width:220px"></select></div>
+     <div class="hd3" id="xfilt"></div>
+     <div class="list list3 big3" id="xres"></div>
+     <div class="card3" id="xprev" style="display:none;height:120px"></div>
+     <div class="top3"><span id="xtot" class="muted"></span><span class="grow"></span><button class="b" id="xmore" style="display:none">المزيد</button><button class="b pri" id="ximp" disabled>${ic("import")} استيراد المحدد إلى مكتبتي</button></div>
+   </div></div>`;
+  const B = w.body, list = $("#xres", B);
+  const src = () => XSRC.find(s => s.id === st.src);
+  const help = () => {
+    const h = { shamela: "كل كتب الموقع الرسمي (نحو ٨٦٠٠ كتاب): بالكتاب أو المؤلف أو القسم، أو في النصوص. يُستورد الكتاب بأجزائه وأرقام صفحاته وفهرسه وبطاقته.", turath: "كتب التراث كاملة بفهارسها من turath.io، والبحث في نصوصها.", golden: "نحو ٣٥ ألف كتاب EPUB: بالكتاب أو المؤلف، ويُستورد EPUB بفهرسه.", safahat: "كتب مؤسسة هنداوي المصرّح بتحميلها: بالعنوان أو الكاتب، وتُستورد EPUB.", ketab: "ketabonline.com: بالكتاب أو المؤلف، ويُستورد بالأجزاء والفهرس.", eshia: "بحث في نصوص كتب مكتبة مدرسة الفقاهة؛ وتُفتح النتيجة في صفحتها." }[st.src];
+    $("#xhelp", B).textContent = h || "";
+  };
+  st.setSrc = s => {
+    st.src = s; setPref("sh_xsrc", s); st.author = null; st.cat = null; st.items = []; st.sel.clear();
+    $$("input[name=xsrc]", B).forEach(r => r.checked = r.value === s);
+    if (!src().modes.includes(st.mode)) st.mode = src().modes[0];
+    drawModes(); help(); loadCats(); drawFilt(); list.innerHTML = ""; $("#xtot", B).textContent = ""; $("#xmore", B).style.display = "none"; syncImp();
+  };
+  st.setMode = m => { if (!src().modes.includes(m)) { const s2 = XSRC.find(s => s.modes.includes(m)); if (s2) st.setSrc(s2.id); } st.mode = m; drawModes(); $("#xq", B).focus(); };
+  const drawModes = () => {
+    $("#xmodes", B).innerHTML = src().modes.map(m => `<label><input type="radio" name="xm" value="${m}" ${m === st.mode ? "checked" : ""}> ${XMODE[m]}</label>`).join("");
+    $$("input[name=xm]", B).forEach(r => r.onchange = () => { st.mode = r.value; ph(); });
+    ph();
+  };
+  const ph = () => { $("#xq", B).placeholder = st.mode === "authors" ? "اسم المؤلف" : st.mode === "content" ? "كلمات تبحث عنها داخل الكتب" : "اسم الكتاب"; $("#xprev", B).style.display = st.mode === "content" ? "" : "none"; };
+  const loadCats = async () => {
+    const c = $("#xcat", B);
+    if (!src().cats) { c.style.display = "none"; return; }
+    c.style.display = ""; c.innerHTML = `<option value="">كل الأقسام</option>`;
+    try { (await api("x/turath/cats")).forEach(x => c.appendChild(el(`<option value="${x.id}">${esc(x.name)}${x.books ? " (" + x.books + ")" : ""}</option>`))); } catch (e) { }
+  };
+  const drawFilt = () => {
+    const f = $("#xfilt", B);
+    f.innerHTML = st.author ? `<span>المؤلف: <b>${esc(st.author.name)}</b></span><button class="b" id="xun">إلغاء</button>` : "";
+    if (st.author) $("#xun", B).onclick = () => { st.author = null; drawFilt(); };
+  };
+  const syncImp = () => { $("#ximp", B).disabled = !st.sel.size; $("#ximp", B).innerHTML = `${ic("import")} استيراد المحدد إلى مكتبتي${st.sel.size ? " (" + st.sel.size + ")" : ""}`; };
+  const draw = append => {
+    if (!append) list.innerHTML = "";
+    st.items.slice(append ? list.childElementCount : 0).forEach((it, i0) => {
+      const i = (append ? list.childElementCount : 0) + i0;
+      const r = el(`<div class="row xrow" data-i="${i}">${it.book ? `<input type="checkbox" ${st.sel.has(i) ? "checked" : ""}>` : ""}<span class="xt">${esc(it.title)}</span><span class="n">${esc(it.sub || "")}</span></div>`);
+      r.onclick = e => {
+        $$(".row.sel", list).forEach(x => x.classList.remove("sel")); r.classList.add("sel");
+        if (e.target.type === "checkbox") { e.target.checked ? st.sel.add(i) : st.sel.delete(i); syncImp(); return; }
+        if (it.snip != null) { const p = $("#xprev", B); p.innerHTML = it.snip; highlight(p, $("#xq", B).value.split(/\s+/), "red"); }
+        if (it.pick) it.pick();
+      };
+      r.ondblclick = () => it.open && it.open();
+      r.oncontextmenu = e => { e.preventDefault(); r.onclick(e); if (it.menu) ctxMenu(e, it.menu()); };
+      list.appendChild(r);
+    });
+    $("#xtot", B).textContent = st.total || (st.items.length + " نتيجة");
+    syncImp();
+  };
+  const bookItem = (b, kind) => ({ title: b.title, sub: b.sub, book: Object.assign({ kind }, b), open: () => xBookDlg(Object.assign({ kind }, b)), menu: () => [["استيراد إلى مكتبتي", () => xImport3([Object.assign({ kind }, b)])], ["معلومات الكتاب", () => xBookDlg(Object.assign({ kind }, b))], ["البحث في نصوص هذا الكتاب", (kind === "tr" || kind === "sh") ? () => { st.bookOnly = b; st.mode = "content"; drawModes(); toast("اكتب كلماتك ثم «بحث»: يُبحث في هذا الكتاب وحده"); } : null]].filter(x => x[1]) });
+  const fetchBatch = async () => {
+    const q = $("#xq", B).value.trim(), pg = st.page, items = []; let more = false, total = "";
+    const catId = $("#xcat", B).style.display === "none" ? "" : $("#xcat", B).value;
+    if ((st.src === "shamela" || st.src === "turath") && st.mode !== "content") {
+      if (st.mode === "authors" && !st.author) {
+        (await api("x/turath/authors?q=" + encodeURIComponent(q))).forEach(a => items.push({ title: "✍ " + a.line, sub: a.books + " كتابًا", pick: null, open: () => { st.author = { id: a.id, name: a.name }; drawFilt(); run(); } }));
+        if (!items.length) throw new Error("لا مؤلف بهذا الاسم في فهرس الكتب");
+        total = items.length + " مؤلفًا — انقر مرتين على المؤلف لعرض كتبه";
+      } else {
+        let u = "x/turath/books?q=" + encodeURIComponent(st.author ? "" : q); if (catId) u += "&cat=" + catId; if (st.author) u += "&author=" + st.author.id;
+        (await api(u)).forEach(b => items.push(bookItem({ id: b.id, title: b.name, author: (b.author || "").replace(/\s*\(ت.*\)$/, ""), cat: b.cat, sub: b.author + "  •  " + b.cat + (b.pages ? "  •  " + b.pages + " صفحة" : ""), via: st.src === "shamela" ? "المكتبة الشاملة" : "تراث" }, "tr")));
+      }
+    } else if (st.src === "shamela" && st.mode === "content") {
+      let form = "term=" + encodeURIComponent(q) + "&page=" + pg;
+      if (catId) form += "&aqsam%5B%5D=" + catId; if (st.author) form += "&authors%5B%5D=" + st.author.id; if (st.bookOnly) form += "&books%5B%5D=" + st.bookOnly.id;
+      const h = await px3("https://shamela.ws/ajax/search", form);
+      for (const m of h.matchAll(/<article class="srch-result">([\s\S]*?)<\/article>/g)) {
+        const a = m[1], href = (a.match(/href="(https:\/\/shamela\.ws\/book\/\d+\/\d+)"/) || [])[1] || "";
+        const title = stripH3((a.match(/<span class="text-primaryy">([\s\S]*?)<\/span>/) || [])[1]), author = stripH3((a.match(/<span class="text-gray">\[([\s\S]*?)\]<\/span>/) || [])[1]);
+        const ref = stripH3((a.match(/srch-page-ref">([\s\S]*?)<\/span>/) || [])[1]), snip = stripH3((a.match(/<span class="srch-snippet-text">([\s\S]*?)<\/span>\s*<button/) || [])[1]);
+        const [bid, pid] = href.replace("https://shamela.ws/book/", "").split("/");
+        items.push({ title, sub: author + "  " + ref, snip: esc(snip), book: { kind: "tr", id: +bid, title, author, via: "المكتبة الشاملة" }, open: () => openXPage3("sh", bid, pid, title, author), menu: () => [["قراءة الصفحة", () => openXPage3("sh", bid, pid, title, author)], ["استيراد الكتاب كاملًا", () => xImport3([{ kind: "tr", id: +bid, title, author, via: "المكتبة الشاملة" }])]] });
+      }
+      more = items.length >= 10;
+    } else if (st.src === "turath" && st.mode === "content") {
+      let u = "https://api.turath.io/search?q=" + encodeURIComponent(q) + "&ver=3&page=" + pg;
+      if (catId) u += "&cat_id=" + catId; if (st.author) u += "&author_id=" + st.author.id; if (st.bookOnly) u += "&book_id=" + st.bookOnly.id;
+      const r = await pxj3(u);
+      (r.data || []).forEach(x => {
+        let meta = {}; try { meta = JSON.parse(x.meta || "{}"); } catch (e) { }
+        const loc = (meta.vol && meta.vol !== "0" ? "ج " + meta.vol + "، " : "") + "ص " + meta.page;
+        items.push({ title: meta.book_name, sub: (meta.author_name || "") + "  •  " + loc, snip: esc(stripH3(x.snip || x.text)), book: { kind: "tr", id: x.book_id, title: meta.book_name, author: meta.author_name || "", via: "تراث" }, open: () => openXPage3("tr", x.book_id, meta.page_id, meta.book_name, meta.author_name), menu: () => [["قراءة الصفحة", () => openXPage3("tr", x.book_id, meta.page_id, meta.book_name, meta.author_name)], ["استيراد الكتاب كاملًا", () => xImport3([{ kind: "tr", id: x.book_id, title: meta.book_name, author: meta.author_name || "", via: "تراث" }])]] });
+      });
+      total = (r.count || 0) + " صفحة مطابقة"; more = pg * 10 < (r.count || 0) && (r.data || []).length > 0;
+    } else if (st.src === "golden") {
+      const field = st.mode === "authors" || st.author ? "author.authorname" : "bookname";
+      const name = st.author ? st.author.name : q;
+      const vars = Array.from(new Set([name, name.replace(/[أإآ]/g, "ا").replace(/ى/g, "ي")]));
+      for (const v of vars) {
+        let u = GS_API + "/guest/book?page=" + pg + (v ? "&filter%5B" + field + "%5D=" + encodeURIComponent(v) : "");
+        const r = await pxj3(u); const l = Array.isArray(r.data) ? r.data : (r.data && r.data.data) || [];
+        l.forEach(b => items.push(bookItem({ id: b.bookid, title: b.bookname, sub: (b.publisheryear ? b.publisheryear + " • " : "") + (b.counterdownload || 0) + " تنزيل", fileurl: b.fileurl, isdl: b.isdownloadable !== false }, "gs")));
+        if (l.length || pg > 1) { more = !!(r.links && r.links.next) || l.length >= 15; if (r.meta && r.meta.total != null) total = r.meta.total + " كتابًا"; break; }
+      }
+    } else if (st.src === "safahat") {
+      if (st.mode === "authors" && !st.author) {
+        (await api("x/hw/authors?q=" + encodeURIComponent(q))).forEach(a => items.push({ title: "✍ " + a.name, sub: a.match ? "كاتب بهذا الاسم" : "ورد في نتائج البحث", open: () => { st.author = { id: a.id, name: a.name }; drawFilt(); run(); } }));
+        if (!items.length) throw new Error("لا كاتب بهذا الاسم في صفحات");
+        total = items.length + " كاتبًا — انقر مرتين على الكاتب لعرض كتبه";
+      } else if (st.author) {
+        (await api("x/hw/authorbooks?id=" + encodeURIComponent(st.author.id))).forEach(b => items.push(bookItem({ id: b.id, title: b.title, author: st.author.name, sub: st.author.name }, "hw")));
+      } else {
+        const h = await px3("https://www.safahat.org/search/title/" + encodeURIComponent(q) + "/" + (pg > 1 ? pg + "/" : ""));
+        const doc = new DOMParser().parseFromString(h, "text/html"), seen = new Set();
+        $$("a[href*='/books/']", doc).forEach(a => {
+          const m = (a.getAttribute("href") || "").match(/\/books\/(\d+)\/?$/); if (!m || seen.has(m[1])) return; seen.add(m[1]);
+          const li = a.closest("li") || a.parentElement, au = li ? $("a[href*='/contributors/']", li) : null, t = a.textContent.trim(); if (!t) return;
+          items.push(bookItem({ id: m[1], title: t, author: au ? au.textContent.trim() : "", sub: au ? au.textContent.trim() : "" }, "hw"));
+        });
+        more = !!$("a[rel=next], .pagination a.next", doc);
+      }
+    } else if (st.src === "ketab") {
+      const u = st.mode === "authors" ? KTB_API + "/authors?q=" + encodeURIComponent(q) + "&page=" + pg : KTB_API + "/books?" + (q ? "q=" + encodeURIComponent(st.author ? st.author.name : q) + "&" : st.author ? "q=" + encodeURIComponent(st.author.name) + "&" : "") + "page=" + pg;
+      const r = await pxj3(u);
+      (r.data || []).forEach(x => {
+        if (st.mode === "authors") items.push({ title: "✍ " + stripH3(x.name), sub: stripH3(x.long_name).slice(0, 100), open: () => { st.author = { id: x.id, name: stripH3(x.name) }; st.mode = "titles"; drawModes(); drawFilt(); run(); } });
+        else { if (JSON.stringify(x.services || "").includes("translation")) return; const an = ((x.authors || [])[0] || {}).name || ""; items.push(bookItem({ id: x.id, title: stripH3(x.title), author: an, sub: (an || "") + (x.pages_count ? "  •  " + x.pages_count + " صفحة" : "") }, "kt")); }
+      });
+      const m = r.meta || {}; more = m.current_page ? m.current_page < m.last_page : (r.data || []).length >= 10; if (m.total != null) total = m.total + " نتيجة";
+    } else if (st.src === "eshia") {
+      const doc = new DOMParser().parseFromString(await px3("https://ar.lib.eshia.ir/search?query=" + encodeURIComponent(q) + "&page=" + pg), "text/html");
+      $$("a[href*='?highlight=']", doc).forEach(a => {
+        const href = a.getAttribute("href"), txt = a.textContent.replace(/\s+/g, " ").trim();
+        const m = txt.match(/اسم الكتاب\s*:\s*(.+?)\s*[،,]\s*المجلد\s*:\s*(\S+)\s*[،,]\s*الصفحة\s*:\s*(\S+)/);
+        const pv = a.parentElement && $(".preview", a.parentElement) ? $(".preview", a.parentElement).textContent : "";
+        items.push({ title: m ? m[1] : txt.slice(0, 100), sub: m ? "المجلد " + m[2] + " • الصفحة " + m[3] : "", snip: esc(pv.trim().slice(0, 500)), open: () => api("open", { url: "https://ar.lib.eshia.ir" + href.split("?")[0] }) });
+      });
+      more = items.length >= 10;
+    }
+    return { items, more, total };
+  };
+  const run = async append => {
+    const q = $("#xq", B).value.trim();
+    if (!append) { st.page = 1; st.items = []; st.sel.clear(); }
+    if (!q && !st.author && !($("#xcat", B).value && src().cats && st.mode === "titles")) return toast("اكتب ما تبحث عنه");
+    $("#xtot", B).textContent = "… جارٍ البحث"; if (!append) list.innerHTML = `<div class="pad muted">… جارٍ البحث</div>`;
+    try {
+      const r = await fetchBatch();
+      if (!append) list.innerHTML = "";
+      st.items = st.items.concat(r.items); st.total = r.total;
+      draw(append);
+      if (!st.items.length) list.innerHTML = `<div class="pad muted">لا نتائج.</div>`;
+      $("#xmore", B).style.display = r.more ? "" : "none";
+    } catch (e) { list.innerHTML = `<div class="pad err">${esc(e.message)}</div>`; $("#xtot", B).textContent = ""; }
+  };
+  $$("input[name=xsrc]", B).forEach(r => r.onchange = () => st.setSrc(r.value));
+  $$("[data-url]", B).forEach(a => a.onclick = e => { e.preventDefault(); api("open", { url: a.dataset.url }); toast("فُتح في المتصفح؛ ما تنزّله تستورده من «استيراد ملفات»", 5000); });
+  $("#xgo", B).onclick = () => run();
+  $("#xq", B).onkeydown = e => { if (e.key === "Enter") run(); };
+  $("#xmore", B).onclick = () => { st.page++; run(true); };
+  $("#ximp", B).onclick = () => xImport3(Array.from(st.sel).map(i => st.items[i] && st.items[i].book).filter(Boolean));
+  st.setSrc(XSRC.some(s => s.id === st.src) ? st.src : "shamela");
+}
+// معلومات كتاب خارجي واستيراده
+async function xBookDlg(b) {
+  let extra = "";
+  try {
+    if (b.kind === "gs") { const d = (await pxj3(GS_API + "/guest/book/" + b.id)).data || {}; b.author = ((d.author || [])[0] || {}).authorname || ""; b.fileurl = d.fileurl || b.fileurl; b.isdl = d.isdownloadable !== false; b.cat = ((d.categories || [])[0] || {}).categoryname || ""; extra = `${b.author ? "المؤلف: " + esc(b.author) + "<br>" : ""}${b.cat ? "القسم: " + esc(b.cat) + "<br>" : ""}${d.publisher && d.publisher.publishername ? "الناشر: " + esc(d.publisher.publishername) + "<br>" : ""}${b.isdl && b.fileurl ? "" : `<span class="err">غير متاح للتنزيل</span>`}`; }
+    else if (b.kind === "kt") { const d = (await pxj3(KTB_API + "/books/" + b.id)).data || {}; extra = `${b.author ? "المؤلف: " + esc(b.author) + "<br>" : ""}${d.pages_count ? d.pages_count + " صفحة • " + (d.parts_count || 1) + " جزء<br>" : ""}<span class="muted">${esc(stripH3(d.description || "").slice(0, 400))}</span>`; }
+    else extra = `${b.author ? "المؤلف: " + esc(b.author) + "<br>" : ""}${b.sub ? esc(b.sub) : ""}`;
+  } catch (e) { extra = `<span class="err">${esc(e.message)}</span>`; }
+  const url = b.kind === "tr" ? "https://shamela.ws/book/" + b.id : b.kind === "gs" ? "https://goldenshamela.com/" : b.kind === "hw" ? "https://www.safahat.org/books/" + b.id + "/" : "https://ketabonline.com/ar/books/" + b.id;
+  const v = await modal(b.title, `<div style="line-height:2">${extra}</div>`, [["استيراد إلى مكتبتي", "imp", 1], b.kind === "tr" ? ["قراءته هنا", "read"] : null, ["صفحته في الموقع", "web"], ["إغلاق", null]].filter(Boolean), 620);
+  if (v === "imp") xImport3([b]);
+  else if (v === "read") openXPage3("tr", b.id, 1, b.title, b.author);
+  else if (v === "web") api("open", { url });
+}
+async function xImport3(list) {
+  if (!list.length) return;
+  const c = await chooseCat(list.length > 1 ? `استيراد ${list.length} كتب إلى مكتبتي.` : `استيراد «${list[0].title}» إلى مكتبتي.`); if (c === null) return;
+  const cat = c >= 0 ? { cat: c } : {};
+  let n = 0;
+  for (const b of list) {
+    try {
+      let r;
+      const cc = Object.assign({}, cat); if (c < 0 && b.cat) cc.catName = b.cat;
+      if (b.kind === "tr") r = await api("x/import/turath", Object.assign({ id: +b.id, title: b.title, author: b.author || "", via: b.via || "المكتبة الشاملة" }, cc));
+      else if (b.kind === "kt") r = await api("x/import/ketab", Object.assign({ id: b.id, title: b.title, author: b.author || "" }, cc));
+      else if (b.kind === "hw") r = await api("import/url", Object.assign({ url: "https://downloads.hindawi.org/books/" + b.id + ".epub", ext: "epub", title: b.title, author: b.author || "", src: "safahat:" + b.id, info: "المصدر: صفحات (مؤسسة هنداوي)\nhttps://www.safahat.org/books/" + b.id + "/" }, cc));
+      else if (b.kind === "gs") {
+        if (!b.fileurl) { const d = (await pxj3(GS_API + "/guest/book/" + b.id)).data || {}; b.fileurl = d.fileurl; b.author = b.author || ((d.author || [])[0] || {}).authorname || ""; }
+        if (!b.fileurl) { toast(`«${b.title}» غير متاح للتنزيل`); continue; }
+        r = await api("import/url", Object.assign({ url: b.fileurl.replace("com//storage", "com/storage"), ext: "epub", title: b.title, author: b.author || "", src: "goldenshamela:" + b.id, info: "المصدر: المكتبة الشاملة الذهبية\nhttps://goldenshamela.com/" }, cc));
+      }
+      if (r && r.job != null) { watchJob(r.job, "استيراد «" + b.title + "»"); n++; }
+    } catch (e) { fail(e); }
+  }
+  if (n) toast(`بدأ استيراد ${n} كتاب: يُنزَّل ويُفهرس ثم يظهر في مكتبتي`, 4000);
+}
+// قراءة صفحة من مصدر خارجي داخل البرنامج
+function openXPage3(src, book, page, title, author) {
+  const w = WM.open("xpage", { title: "صفحة من مصدر خارجي", icon: "globe", w: 900, h: 640, center: true, build: w => {
+    w.body.innerHTML = `<div class="reader"><div class="text"><div class="bhead"></div><div class="pagetext"></div><div class="navbar"><button class="tb" data-c="next" title="التالية">${ic("next")}</button><button class="tb" data-c="prev" title="السابقة">${ic("prev")}</button><span class="lbl xloc"></span><span class="grow"></span><button class="b" data-c="imp">${ic("import")} استيراد الكتاب</button><button class="b" data-c="web">في الموقع</button></div></div></div>`;
+    w.xgo = async (s, bk, pg, t, a) => {
+      w.x = { s, bk, pg, t, a };
+      $(".bhead", w.body).textContent = (t || "") + (a ? " — " + a : "");
+      const tx = $(".pagetext", w.body); tx.textContent = "…";
+      try {
+        const r = await api(`x/xpage?src=${s}&book=${encodeURIComponent(bk)}&page=${encodeURIComponent(pg)}`);
+        w.r = r;
+        tx.innerHTML = r.body.split("\n").filter(x => x.trim()).map(p => `<p>${esc(p)}</p>`).join("") + (r.foot ? `<div class="footsep"></div><div class="foot">${r.foot.split("\n").map(p => `<p>${esc(p)}</p>`).join("")}</div>` : "");
+        $(".xloc", w.body).textContent = r.loc || "";
+        const xw = WM.wins.get("xlib"); if (xw) highlight(tx, $("#xq", xw.body).value.split(/\s+/));
+      } catch (e) { tx.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    };
+    $$("[data-c]", w.body).forEach(b => b.onclick = () => {
+      const r = w.r || {}, x = w.x; if (!x) return;
+      if (b.dataset.c === "next" && r.next) w.xgo(x.s, x.bk, r.next, x.t, x.a);
+      else if (b.dataset.c === "prev" && r.prev) w.xgo(x.s, x.bk, r.prev, x.t, x.a);
+      else if (b.dataset.c === "web" && r.url) api("open", { url: r.url });
+      else if (b.dataset.c === "imp") xImport3([{ kind: "tr", id: +x.bk, title: x.t, author: x.a || "", via: x.s === "sh" ? "المكتبة الشاملة" : "تراث" }]);
+    });
+  } });
+  w.xgo(src, book, page, title, author);
+}
 
 // ------------------------------------------------------------------ مساعدة
 function about() { modal("عن البرنامج", `<div style="text-align:center"><div style="font-family:Amiri;font-size:34px;color:#5C3A0E;font-weight:bold">المكتبة الشاملة المتجددة</div><div class="muted">الإصدار ${esc(S.ver || "")}</div><p>واجهة الشاملة 3.65 وطريقتها، بتقنية حديثة من الداخل.<br>مكتبة البرنامج مستقلة عن «مكتبتي الشاملة»، وتقرأ الشاملة 4 ومكتبات الشاملة 3.65 المنصّبة على الحاسوب قراءةً فقط.</p></div>`, [["إغلاق", null]], 520); }
