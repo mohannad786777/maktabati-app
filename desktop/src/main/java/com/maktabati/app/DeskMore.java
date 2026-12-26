@@ -915,6 +915,7 @@ final class DeskMore {
 
     static synchronized void turathMeta() throws Exception {
         if (!tBooks.isEmpty()) return;
+        if (ShamelaWs.dir == null) { ShamelaWs.dir = Desk.dataDir; ShamelaWs.ready(); } // فهرس الموقع الرسمي يُجهَّز في الخلفية
         File f = new File(Desk.dataDir, "turath-data-v3.json");
         if (!f.exists() || System.currentTimeMillis() - f.lastModified() > 7L * 86400000L || f.length() < 100000) {
             File tmp = new File(Desk.dataDir, "td.part");
@@ -978,7 +979,7 @@ final class DeskMore {
                     if (id <= 0 || !have.add(id)) continue;
                     String an = x.optString("author_name", x.optString("author"));
                     if (a != null && !allIn(Arabic.indexForm(an), a.key)) continue; // كتب هذا المؤلف وحده
-                    if (cat > 0 && !x.optString("category").equals(tCatsM.getOrDefault(cat, ""))) continue;
+                    if (cat > 0 && x.optInt("cat_id") != cat && !x.optString("category").equals(tCatsM.getOrDefault(cat, ""))) continue;
                     out.put(new JSONObject().put("id", id).put("name", x.optString("book_name", x.optString("name"))).put("author", an).put("authorId", au)
                             .put("cat", x.optString("category")).put("pages", 0).put("pdf", false).put("via", "shamela"));
                 }

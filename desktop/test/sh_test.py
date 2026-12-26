@@ -117,7 +117,10 @@ r = post("sh/edit/delete", {"book": bid, "pno": 1})
 check("edit delete", r.get("pages") == n0, r)
 # فهرس الشاملة الكامل احتياطًا لما يغيب عن فهرس تراث («سبيل الرشاد» للهلالي، 30197)
 try:
-    tb = get("x/turath/books?" + q(q="سبيل الرشاد"))
+    for _ in range(6):
+        tb = get("x/turath/books?" + q(q="سبيل الرشاد"))
+        if any(b["id"] == 30197 for b in tb): break
+        time.sleep(20)
     check("shamela fallback by title", any(b["id"] == 30197 for b in tb), [(b["id"], b["name"]) for b in tb][:8])
     ta = get("x/turath/books?" + q(q="تقي الدين الهلالي", byAuthor=1))
     check("shamela fallback by author", any(b["id"] == 30197 for b in ta), len(ta))

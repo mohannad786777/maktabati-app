@@ -10194,6 +10194,7 @@ public class MainActivity extends AppCompatActivity {
     /** يحسب الكتب الناقصة (في خيط خلفي) */
     private List<TBook> trdExtraCompute(String q, int mode, int author) {
             List<TBook> got = new ArrayList<>();
+            if (ShamelaWs.dir == null) ShamelaWs.dir = getFilesDir();
             try {
                 TAuthor ta = author > 0 ? tAuthors.get(author) : null;
                 String query = ta != null ? ta.name : q;
@@ -10207,7 +10208,8 @@ public class MainActivity extends AppCompatActivity {
                     if (ta != null) { boolean all = true; for (String w : akey.split(" ")) if (!w.isEmpty() && !Arabic.indexForm(an).contains(w)) { all = false; break; } if (!all) continue; }
                     TBook t = new TBook(); t.id = id; t.name = x.optString("book_name"); t.pages = 0;
                     t.author = author > 0 ? author : extraAuthor(an);
-                    for (Map.Entry<Integer, String> c : tCats.entrySet()) if (c.getValue().equals(x.optString("category"))) t.cat = c.getKey();
+                    if (x.optInt("cat_id") > 0 && tCats.containsKey(x.optInt("cat_id"))) t.cat = x.optInt("cat_id");
+                    else for (Map.Entry<Integer, String> c : tCats.entrySet()) if (c.getValue().equals(x.optString("category"))) t.cat = c.getKey();
                     got.add(t);
                 }
             } catch (Exception ignored) { }

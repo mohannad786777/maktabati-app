@@ -341,6 +341,11 @@ final class Researcher {
      */
     static volatile String lastShamela = "";
     static JSONArray shamelaFind(String q, boolean byAuthor) throws Exception {
+        // أولًا فهرس موقع الشاملة الرسمي (أكمل من فهرس تراث ومن خادم MCP العام)
+        JSONArray ws = new JSONArray();
+        java.util.List<ShamelaWs.Book> wb = ShamelaWs.await(25000) == null ? new java.util.ArrayList<>() : ShamelaWs.find(q, byAuthor, 0, byAuthor ? 300 : 100);
+        for (ShamelaWs.Book b : wb) ws.put(new JSONObject().put("book_id", b.id).put("book_name", b.name).put("author_name", b.author).put("author_id", b.authorId).put("category", b.catName).put("cat_id", b.cat));
+        if (ws.length() > 0) return ws;
         JSONObject srv = new JSONObject().put("id", "shamela").put("name", "المكتبة الشاملة").put("url", "https://qurangallery.com/mcp/").put("key", "");
         Conn c = conn(srv);
         JSONObject findSchema = toolProps(c, "shamela_find");
