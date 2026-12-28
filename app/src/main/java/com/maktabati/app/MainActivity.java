@@ -8046,7 +8046,7 @@ public class MainActivity extends AppCompatActivity {
             box.addView(ht);
             TextView sub = text(arNum(g.size()) + (g.size() == 1 ? " موضع" : " مواضع") + (f.page >= 0 && g.size() == 1 ? " — ص " + arNum(f.page + 1) : "") + "   ✓ " + arNum(a1) + "   ✗ " + arNum(r1) + (f.reason.isEmpty() ? "" : "\n" + f.reason), 12.5f, muted, false);
             box.addView(sub);
-            if (g.size() == 1 && f.page >= 0) { TextView dl = text(diffLine(f), 15, text, false); dl.setPadding(0, dp(4), 0, dp(2)); dl.setLineSpacing(dp(3), 1f); box.addView(dl); }
+            if (g.size() == 1 && f.page >= 0) { TextView dl = text("", 15, text, false); dl.setText(diffLine(f)); dl.setPadding(0, dp(4), 0, dp(2)); dl.setLineSpacing(dp(3), 1f); box.addView(dl); }
             LinearLayout row = newLin();
             row.setOrientation(LinearLayout.HORIZONTAL); row.setBaselineAligned(false);
             TextView ok = button(g.size() > 1 ? "✓ قبول الكل" : "✓ قبول", a1 == g.size() ? c("#1E7B45") : card, c("#1E7B45"), a1 == g.size() ? Color.WHITE : c("#1E7B45"), 10, 13);
@@ -8095,7 +8095,7 @@ public class MainActivity extends AppCompatActivity {
                         r.setPadding(0, dp(6), 0, dp(6));
                         TextView pl = text("ص " + arNum(c.page + 1) + (c.foot ? " (الحاشية)" : "") + (c.state == 1 ? "   ✓ مقبول" : c.state == 2 ? "   ✗ مرفوض" : ""), 12, c.state == 1 ? c("#1E7B45") : c.state == 2 ? c("#B03A2E") : muted, true);
                         r.addView(pl);
-                        TextView dl = text(diffLine(c), 14.5f, text, false);
+                        TextView dl = text("", 14.5f, text, false); dl.setText(diffLine(c));
                         dl.setLineSpacing(dp(3), 1f);
                         r.addView(dl);
                         LinearLayout rr = newLin();
@@ -8496,6 +8496,8 @@ public class MainActivity extends AppCompatActivity {
         sourceCard("الجامع", "كتب المكتبة الشاملة الوقفية والمكتبة الوقفية ومكتبة المسجد النبوي. نص الكتاب مربوط بنسخته المصوّرة صفحة بصفحة. بلا حساب.",
                 "books", true, () -> { Screen s = new Screen(AJ3); navigate(s); if (aj3Items.isEmpty()) aj3Load(true); });
         sourceCard("صفحات (هنداوي)", "كتب مؤسسة هنداوي المجانية المصرّح بتحميلها: تصفح بالأقسام وبحث، وتُستورد EPUB بفهرسها.", "file", true, () -> { navigate(new Screen(SAF)); if (safItems.isEmpty()) safLoad(true); });
+        webSearchCard("البحث في نصوص كتب هنداوي", "اكتب أي جملة فتظهر صفحات كتب هنداوي التي وردت فيها (بحث Google محصور في موقع هنداوي، يُفتح داخل التطبيق). افتح الكتاب ثم نزّله EPUB فيُعرض عليك استيراده.",
+                "https://www.hindawi.org/books/", "https://www.google.com/search?q=site%3Ahindawi.org%2Fbooks+%22{q}%22", "جملة من نص الكتاب");
         sourceCard("جامع الكتب الإسلامية", "نحو ٢٩ ألف كتاب (ketabonline): بحث باسم الكتاب أو المؤلف وتصفية بالأقسام، وقراءة الكتاب هنا، واستيراده كاملًا بأجزائه وصفحاته وفهرسه.", "books", true,
                 () -> openXs(XS_KETAB, null, 0, null));
         sourceCard("البحث الخارجي", "البحث في نصوص الشاملة وتراث والجامع وأرشيف الإنترنت من واجهة التطبيق، والنتائج تظهر هنا.", "search", true, () -> navigate(new Screen(EXT)));
@@ -8504,6 +8506,8 @@ public class MainActivity extends AppCompatActivity {
                 () -> navigate(new Screen(ESH)));
         sourceCard("مكتبة أهل البيت (الإصدار الرابع)", "مكتبة ضخمة من كل المذاهب: مطالعة وبحث في النصوص (من المتصفح الداخلي). تُفتح داخل التطبيق بلا إعلانات، وما تنزّله يُعرض عليك استيراده.", "books", true,
                 () -> openWebSource("https://ablibrary.net/", "مكتبة أهل البيت — ما تنزّله يُستورد إلى مكتبتي"));
+        webSearchCard("البحث في نصوص مكتبة أهل البيت", "اكتب جملة فتظهر صفحات الكتب التي وردت فيها (بحث Google محصور في موقع المكتبة، يُفتح داخل التطبيق)، وما تنزّله يُعرض عليك استيراده.",
+                "https://ablibrary.net/", "https://www.google.com/search?q=site%3Aablibrary.net+%22{q}%22", "جملة من نص الكتاب");
         sourceCard("مكنز محيط", "مكتبة لتراث أهل البيت. تُفتح داخل التطبيق.", "books", true,
                 () -> openWebSource("https://moheet-ablibrary.net/books/", "مكنز محيط — ما تنزّله يُستورد إلى مكتبتي"));
         contentContainer.addView(sectionLabel("الكتب المصوّرة (PDF)"));
@@ -8531,7 +8535,7 @@ public class MainActivity extends AppCompatActivity {
             hideKeyboard();
             String u = home;
             if (!s.isEmpty()) {
-                try { u = searchPrefix + java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20"); } catch (Exception ignored) { }
+                try { String e = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20"); u = searchPrefix.contains("{q}") ? searchPrefix.replace("{q}", e) : searchPrefix + e; } catch (Exception ignored) { }
             }
             openWebSource(u, name + " — ما تنزّله يُستورد إلى مكتبتي");
         };
