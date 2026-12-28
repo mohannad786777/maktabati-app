@@ -22,6 +22,8 @@ public final class TocDetector {
     public static final class Candidate {
         public final String key, name, note;
         public final List<Book.Toc> toc = new ArrayList<>();
+        /** عناوين استبعدتها الفهرسة الذكية (صفحات القوائم والرؤوس المكررة) لعرضها وإرجاع ما يشاء المستخدم */
+        public final List<Book.Toc> excluded = new ArrayList<>();
         Candidate(String key, String name, String note) { this.key = key; this.name = name; this.note = note; }
     }
 
@@ -51,6 +53,18 @@ public final class TocDetector {
             c.toc.addAll(original);
             out.add(c);
         }
+        List<String> bodies0 = new ArrayList<>();
+        for (int i = 0; i < src.count(); i++) bodies0.add(src.body(i));
+        final SmartToc.Result sr = SmartToc.build(bodies0);
+        {
+            if (!sr.toc.isEmpty()) {
+                Candidate sm = new Candidate("smart", "الفهرسة الذكية", "الجزء ثم الباب ثم الفصل ثم المبحث بمستوياتها، بلا صفحات إعلان الفصول ولا فهرس الكتاب ولا رؤوس الصفحات المكررة"
+                        + (sr.excluded.isEmpty() ? "" : " — استُبعد " + sr.excluded.size() + " عنوانًا يمكنك إرجاعها"));
+                sm.toc.addAll(sr.toc);
+                sm.excluded.addAll(sr.excluded);
+                out.add(sm);
+            }
+        }
         Candidate lay = new Candidate("layout", "العناوين البارزة في النص", "أسطر قصيرة منفردة بلا علامة وقف (هيئة العنوان)");
         Candidate kw = new Candidate("keywords", "كلمات العناوين", "باب، فصل، كتاب، المبحث، المطلب، مسألة…");
         Candidate num = new Candidate("numbering", "الترقيم", "أولًا وثانيًا، ١- ٢- ، المبحث الأول…");
@@ -58,7 +72,7 @@ public final class TocDetector {
         int n = src.count();
         for (int i = 0; i < n; i++) {
             String body = src.body(i);
-            if (body == null || body.isEmpty()) continue;
+            if (body == null || body.isEmpty() || sr.listPages.contains(i)) continue; // صفحات القوائم ليست عناوين
             String[] lines = body.split("\n");
             // متوسط طول الأسطر في الصفحة
             int cnt = 0; long sum = 0;

@@ -409,6 +409,10 @@ jobs:
         run: |
           gradle -p desktop stage --stacktrace -q
           ls -la desktop/build/stage
+      - name: Core test (speller dictionary, review, smart index, bok size)
+        run: |
+          mkdir -p /tmp/ct && javac -encoding UTF-8 -d /tmp/ct -cp "desktop/build/stage/*" desktop/test/CoreTest.java
+          java -Dfile.encoding=UTF-8 -cp "/tmp/ct:desktop/build/stage/*" CoreTest app/src/main/assets
       - name: Run server and UI test
         run: |
           pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null

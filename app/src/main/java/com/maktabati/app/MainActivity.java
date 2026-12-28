@@ -805,6 +805,7 @@ public class MainActivity extends AppCompatActivity {
             case EDITPAGE: renderEditPage(s); break;
             case CHECK: renderCheck(s); break;
             case CLEAN: renderClean(s); break;
+            case REVIEW: renderReview(s); break;
             case YT: renderYt(); break;
             case SOURCES: renderSources(); break;
             case AJ3: renderAj3(); break;
@@ -6916,6 +6917,29 @@ public class MainActivity extends AppCompatActivity {
                 cardV.addView(r);
             }
             if (c.toc.size() > 6) cardV.addView(text("…", 13, muted, false));
+            if (!c.excluded.isEmpty()) {
+                TextView ex = text("المستبعدة (" + arNum(c.excluded.size()) + "): من صفحات إعلان الفصول وفهرس الكتاب والرؤوس المكررة — اعرضها وأرجع ما تشاء", 13, accent, true);
+                ex.setPadding(0, dp(6), 0, dp(2));
+                ex.setOnClickListener(v -> {
+                    String[] items = new String[c.excluded.size()];
+                    boolean[] chk = new boolean[items.length];
+                    for (int i = 0; i < items.length; i++) { Book.Toc t = c.excluded.get(i); items[i] = t.title + "   (ص " + (t.page + 1) + ")"; }
+                    new AlertDialog.Builder(this).setTitle("أرجع ما تريد إلى الفهرس")
+                            .setMultiChoiceItems(items, chk, (d, w, on) -> chk[w] = on)
+                            .setPositiveButton("إرجاع المحدد وتحرير الفهرس", (d, w) -> {
+                                tocDraft = new ArrayList<>();
+                                for (Book.Toc t : c.toc) tocDraft.add(new Book.Toc(t.page, t.level, t.title));
+                                for (int i = 0; i < chk.length; i++) if (chk[i]) { Book.Toc t = c.excluded.get(i); tocDraft.add(new Book.Toc(t.page, Math.max(1, Math.min(6, t.level)), t.title)); }
+                                java.util.Collections.sort(tocDraft, (x, y) -> Integer.compare(x.page, y.page));
+                                tocDraftKind = "edited";
+                                Screen s2 = new Screen(TOCEDIT);
+                                s2.book = sc.book;
+                                navigate(s2);
+                            })
+                            .setNegativeButton("إلغاء", null).show();
+                });
+                cardV.addView(ex);
+            }
             LinearLayout row = newLin();
             row.setOrientation(LinearLayout.HORIZONTAL); row.setBaselineAligned(false);
             TextView ok = button("اعتماد", solid, solid, onSolid, 12, 14);
@@ -7681,19 +7705,26 @@ public class MainActivity extends AppCompatActivity {
                 {"cl_yt", "  ↳ مع إبقاء روابط يوتيوب", "1"},
                 {"cl_tatweel", "التطويل (ـــ)", "0"},
                 {"cl_emoji", "الوجوه التعبيرية (الإيموجي)", "0"},
-                {"cl_spell", "✍ تصحيح الأخطاء الإملائية آليًّا (التاء والهاء، الياء والألف المقصورة، الهمزات، الكلمات الملتصقة والمقطوعة، أخطاء شائعة، الترقيم) — يتعلم الصواب من الكتاب نفسه، ولا يمس الآيات", "0"},
+                {"cl_spell", "✍ التصحيح الإملائي بقاموس Ayaspell: لا يمس كلمة يعرفها القاموس، ويقترح للمجهولة (أخطاء المسح، الهمزات، التاء والهاء، الملتصقة والمقطوعة)، ولا يمس الأسماء والآيات — وكل اقتراح تراجعه قبل التطبيق", "0"},
+                {"cl_ai", "🧠 تدقيق السياق والنحو بالذكاء الاصطناعي (اختياري): الكلمة الساقطة، والحرف المبدل والكلمة صحيحة، والنحو — يُرسل نص الجمل إلى مزوّد الذكاء الاصطناعي الذي اخترته (مثل Google Gemini)", "0"},
+                {"cl_ai_all", "  ↳ دقّق الكتاب كله (أبطأ وأكثر استهلاكًا)، وإلا فالجمل المشكوك فيها فقط", "0"},
                 {"cl_reflow", "¶ ربط الأسطر المكسورة في فقرات (كلمة أو كلمتان في سطر، وسطر فارغ وسط الجملة)", "0"},
                 {"cl_stray", "  ↳ الحروف والكلمات المبعثرة تُرد إلى مكانها أو تُحذف، وعلامات الترقيم المنفصلة تُلحق بما قبلها", "1"},
                 {"cl_foot", "⎯ فصل الحواشي المتداخلة مع المتن (بأرقامها) إلى أسفل الصفحة", "0"},
                 {"cl_quran", "﴿﴾ تدقيق الآيات بتشكيل المصحف وبين القوسين (المعلَّمة وغير المعلَّمة)، ولا يزيد على ما استشهد به", "0"},
                 {"cl_quran_ref", "  ↳ مع رقم الآية [السورة: الآية]", "0"}};
         for (String[] o : opts)
-            addSwitchRow(contentContainer, o[1], prefs.getBoolean(o[0], o[2].equals("1")), on -> { prefs.edit().putBoolean(o[0], on).apply(); cleanPreview.clear(); cleanSummary = ""; });
+            addSwitchRow(contentContainer, o[1], prefs.getBoolean(o[0], o[2].equals("1")), on -> { prefs.edit().putBoolean(o[0], on).apply(); cleanPreview.clear(); cleanSummary = ""; review.clear(); reviewBook = -1; if (on && o[0].equals("cl_ai")) { Ai.ensureDefault(prefs); toast("المزوّد الآن: " + Ai.label(prefs) + " — وتغيّره (مثل Google Gemini بمفتاحه) من إعدادات الذكاء الاصطناعي"); } });
         if (!cleanSummary.isEmpty()) {
             TextView sum = text(cleanSummary, 14, onSoft, true);
             sum.setPadding(dp(12), dp(10), dp(12), dp(10));
             sum.setBackground(roundBox(soft, soft, 12));
             contentContainer.addView(sum, withTop(withBottom(matchWrap(), 8), 10));
+            if (reviewBook == sc.book && !review.isEmpty()) {
+                TextView rb = button("مراجعة التغييرات: " + arNum(review.size()) + " (مقبول " + arNum(reviewCount(1)) + ")", accent, accent, onAccent, 12, 15);
+                rb.setOnClickListener(v -> openReview(sc.book));
+                contentContainer.addView(rb, withBottom(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)), 8));
+            }
             if (!spellSample.isEmpty()) {
                 contentContainer.addView(labelSmall("عينة التصحيحات الإملائية (الأكثر تكرارًا)"));
                 LinearLayout box = newLin();
@@ -7719,14 +7750,13 @@ public class MainActivity extends AppCompatActivity {
         actionBar.setVisibility(View.VISIBLE);
         TextView prev = button("معاينة", card, neutralBorder, text, 12, 15);
         prev.setOnClickListener(v -> previewClean(sc));
-        TextView apply = button("تطبيق التنظيف" + (cleanPreview.isEmpty() ? "" : " (" + cleanPreview.size() + " صفحة)"),
-                cleanPreview.isEmpty() ? card : solid, cleanPreview.isEmpty() ? neutralBorder : solid, cleanPreview.isEmpty() ? muted : onSolid, 12, 15);
+        int accN = reviewBook == sc.book ? reviewCount(1) : 0;
+        TextView apply = button(cleanPreview.isEmpty() ? "تطبيق المقبول" : "تطبيق المقبول (" + arNum(accN) + ")",
+                accN == 0 ? card : solid, accN == 0 ? neutralBorder : solid, accN == 0 ? muted : onSolid, 12, 15);
         apply.setOnClickListener(v -> {
             if (cleanPreview.isEmpty()) { toast("اضغط «معاينة» أولًا"); return; }
-            List<Object[]> ch = new ArrayList<>(cleanPreview);
-            cleanPreview.clear(); cleanSummary = ""; cleanSamples.clear();
-            if (cleanOcrToc != null && !cleanOcrToc.isEmpty()) { lib.replaceToc(sc.book, cleanOcrToc, "auto"); cleanOcrToc = null; }
-            runChanges(sc.book, "clean", "تنظيف الكتاب", ch);
+            if (accN == 0) { openReview(sc.book); toast("اقبل ما تريده من التغييرات أولًا"); return; }
+            applyReview(sc.book);
         });
         actionBar.addView(prev, weighted(46, 0, 4));
         actionBar.addView(apply, weighted(46, 4, 0));
@@ -7738,21 +7768,24 @@ public class MainActivity extends AppCompatActivity {
     private void previewClean(Screen sc) {
         setBusy("⏳ معاينة التنظيف…");
         com.maktabati.core.Cleaner.Options o = cleanOptions();
+        final boolean aiOn = prefs.getBoolean("cl_ai", false) && !prefs.getString("ai_url", "").isEmpty(), aiAll = prefs.getBoolean("cl_ai_all", false);
         new Thread(() -> {
             List<String> bodies = new ArrayList<>();
             List<Object[]> pages = new ArrayList<>();
-            lib.forEachPage(sc.book, (pno, part, label, body, foot) -> { bodies.add(body); pages.add(new Object[]{pno, body, foot, label}); });
+            lib.forEachPage(sc.book, (pno, part, label, body, foot) -> { bodies.add(body); pages.add(new Object[]{pno, body == null ? "" : body, foot == null ? "" : foot, label}); });
             java.util.Set<String> rep = o.headers ? com.maktabati.core.Cleaner.repeatedEdges(bodies) : null;
             com.maktabati.core.Speller sp = null;
-            if (prefs.getBoolean("cl_spell", false)) { sp = new com.maktabati.core.Speller(); for (Object[] p : pages) { sp.learn((String) p[1]); sp.learn((String) p[2]); } }
+            boolean spellOn = prefs.getBoolean("cl_spell", false);
+            if (spellOn || aiOn) { runOnUiThread(() -> setBusy("⏳ تحميل القاموس…")); ensureDict(); }
+            if (spellOn) { sp = new com.maktabati.core.Speller(); for (Object[] p : pages) { sp.learn((String) p[1]); sp.learn((String) p[2]); } }
             List<Object[]> ch = new ArrayList<>();
-            List<String[]> samples = new ArrayList<>();
             long removed = 0;
             boolean ocrOn = prefs.getBoolean("cl_ocr", false);
             boolean reflow = !ocrOn && prefs.getBoolean("cl_reflow", false), footSplit = prefs.getBoolean("cl_foot", false), qOn = prefs.getBoolean("cl_quran", false);
             com.maktabati.core.OcrFix.Stats ost = new com.maktabati.core.OcrFix.Stats();
             List<String> ocrBodies = null;
             List<Book.Toc> ocrToc = null;
+            runOnUiThread(() -> setBusy("⏳ معاينة التنظيف…"));
             if (ocrOn) {
                 ocrBodies = new ArrayList<>();
                 com.maktabati.core.OcrFix.fixAll(bodies, new com.maktabati.core.OcrFix.Options(), ost, ocrBodies);
@@ -7765,48 +7798,424 @@ public class MainActivity extends AppCompatActivity {
             qo.ref = prefs.getBoolean("cl_quran_ref", false);
             com.maktabati.core.QuranCheck qc = qOn ? quran() : null;
             int[] qs = new int[3]; int notes = 0;
+            List<String> b1s = new ArrayList<>(), f1s = new ArrayList<>();
+            boolean[] moved = new boolean[pages.size()];
             for (int pi = 0; pi < pages.size(); pi++) {
                 Object[] p = pages.get(pi);
                 String b0 = (String) p[1], f0 = (String) p[2];
                 String b1 = com.maktabati.core.Cleaner.clean(ocrBodies != null ? ocrBodies.get(pi) : b0, o, rep), f1 = com.maktabati.core.Cleaner.clean(f0, o, null);
-                if (footSplit) { com.maktabati.core.FootDetect.SplitAll sa = com.maktabati.core.FootDetect.splitAll(b1, f1); if (sa.blocks > 0) { notes += sa.blocks; b1 = sa.body; f1 = com.maktabati.core.FootDetect.format(sa.foot); } }
+                if (footSplit) { com.maktabati.core.FootDetect.SplitAll sa = com.maktabati.core.FootDetect.splitAll(b1, f1); if (sa.blocks > 0) { notes += sa.blocks; b1 = sa.body; f1 = com.maktabati.core.FootDetect.format(sa.foot); moved[pi] = true; } }
                 if (reflow) { b1 = com.maktabati.core.TextFix.reflow(b1, to, tst); f1 = com.maktabati.core.TextFix.reflowFoot(f1, tst); }
                 if (qc != null) { com.maktabati.core.QuranFix.Result qr = com.maktabati.core.QuranFix.apply(qc, b1, qo); b1 = qr.text; qs[0] += qr.found; qs[1] += qr.changed; qs[2] += qr.unmarked; }
-                if (sp != null) { b1 = sp.correct(b1); f1 = sp.correct(f1); }
-                if (!b1.equals(b0) || !f1.equals(f0)) {
-                    ch.add(new Object[]{p[0], b1, f1});
-                    removed += b0.length() + f0.length() - b1.length() - f1.length();
-                    if (samples.size() < 4) {
-                        int i = 0;
-                        while (i < b0.length() && i < b1.length() && b0.charAt(i) == b1.charAt(i)) i++;
-                        int st = Math.max(0, i - 40);
-                        samples.add(new String[]{String.valueOf((Integer) p[0] + 1), shorten(b0.substring(st).replace('\n', ' '), 110), shorten(b1.substring(Math.min(st, b1.length())).replace('\n', ' '), 110)});
+                if (sp != null) { b1 = com.maktabati.core.Speller.punct(sp.correct(b1)); f1 = com.maktabati.core.Speller.punct(sp.correct(f1)); }
+                b1s.add(b1); f1s.add(f1);
+            }
+            // السياق والنحو بالذكاء الاصطناعي: اقتراحات تُطبَّق على النص بعد التنظيف ثم تظهر في المراجعة
+            Map<Integer, List<String[]>> ai = new HashMap<>();
+            String[] aiMsg = {"", null};
+            if (aiOn) ai = aiProof(b1s, aiAll, aiMsg);
+            List<com.maktabati.core.Review.Change> rv = new ArrayList<>();
+            Map<Integer, String[]> orig = new HashMap<>();
+            int aiCount = 0;
+            for (int pi = 0; pi < pages.size(); pi++) {
+                Object[] p = pages.get(pi);
+                int pno = (Integer) p[0];
+                String b0 = (String) p[1], f0 = (String) p[2], b1 = b1s.get(pi), f1 = f1s.get(pi);
+                List<String[]> sug = ai.get(pi);
+                if (sug != null) for (String[] x : sug) if (b1.contains(x[0])) { b1 = b1.replace(x[0], x[1]); aiCount++; }
+                if (b1.equals(b0) && f1.equals(f0)) continue;
+                orig.put(pno, new String[]{b0, f0});
+                ch.add(new Object[]{pno, b1, f1});
+                removed += b0.length() + f0.length() - b1.length() - f1.length();
+                java.util.Set<String> pairs = sp != null ? sp.pairs : null;
+                List<com.maktabati.core.Review.Change> cb = com.maktabati.core.Review.changes(pno, false, b0, b1, pairs, moved[pi], com.maktabati.core.Review.FOOT);
+                List<com.maktabati.core.Review.Change> cf = com.maktabati.core.Review.changes(pno, true, f0, f1, pairs, moved[pi], com.maktabati.core.Review.FOOT);
+                if (moved[pi]) { for (com.maktabati.core.Review.Change c : cb) c.link = pno * 10 + 7; for (com.maktabati.core.Review.Change c : cf) c.link = pno * 10 + 7; }
+                if (sug != null) for (com.maktabati.core.Review.Change c : cb) for (String[] x : sug)
+                    if (x[0].contains(c.oldText.trim()) && x[1].contains(c.replacement().trim()) && !com.maktabati.core.Review.SPELL.equals(c.type)) { c.type = com.maktabati.core.Review.CONTEXT; c.reason = "الذكاء الاصطناعي: " + x[2]; break; }
+                rv.addAll(cb); rv.addAll(cf);
+            }
+            final List<Book.Toc> fToc = ocrToc;
+            if (fToc != null && !fToc.isEmpty()) {
+                com.maktabati.core.Review.Change t = new com.maktabati.core.Review.Change();
+                t.page = -1; t.type = com.maktabati.core.Review.TOC; t.oldText = "الفهرس الحالي"; t.newText = "فهرس جديد من " + arNum(fToc.size()) + " عنوانًا";
+                rv.add(t);
+            }
+            final long rm = removed;
+            final int aiN = aiCount;
+            final String extra = (ocrOn ? "\nالمحوَّل من صور: " + arNum(ost.pageNums) + " رقم صفحة منفردًا، " + arNum(ost.noise) + " سطرًا تائهًا، " + arNum(ost.placed) + " كلمة قافزة، " + arNum(ost.joined) + " سطرًا في فقرته"
+                    + (fToc != null && !fToc.isEmpty() ? "، وفهرس جديد من " + arNum(fToc.size()) + " عنوانًا." : ".") : "") + (reflow ? "\nالفقرات: " + arNum(tst.joined) + " سطرًا وُصل، " + arNum(tst.stray) + " مبعثرًا، " + arNum(tst.punct) + " علامة ترقيم منفصلة، " + arNum(tst.symbols) + " رمزًا." : "")
+                    + (footSplit ? "\nالحواشي المتداخلة: " + arNum(notes) + " كتلة." : "") + (qc != null ? "\nالآيات: " + arNum(qs[0]) + " وُجدت، " + arNum(qs[2]) + " بلا قوسين، وستتغير " + arNum(qs[1]) + "." : qOn ? "\nنص المصحف غير موجود في هذه النسخة." : "")
+                    + (spellOn ? (com.maktabati.core.Speller.dict == null ? "\nتعذّر تحميل القاموس، فاقتُصر على الأخطاء الشائعة." : "\nالإملاء بقاموس Ayaspell: " + arNum(sp.changes.size()) + " نوعًا من التصحيح.") : "")
+                    + (aiOn ? "\nالسياق والنحو (" + Ai.label(prefs) + "): " + arNum(aiN) + " اقتراحًا." + (aiMsg[1] != null ? " " + aiMsg[1] : "") : "");
+            runOnUiThread(() -> {
+                setBusy(null);
+                spellSample.clear();
+                cleanPreview.clear(); cleanPreview.addAll(ch);
+                cleanOcrToc = fToc;
+                cleanSamples.clear();
+                review.clear(); review.addAll(rv);
+                reviewOrig.clear(); reviewOrig.putAll(orig);
+                reviewBook = sc.book; reviewFilter = ""; reviewState = ""; reviewShown = 60; reviewOpen.clear();
+                restoreReview(sc.book);
+                cleanSummary = ch.isEmpty() ? "الكتاب نظيف بهذه الخيارات: لا شيء يتغير." : "التغييرات المقترحة: " + arNum(rv.size()) + " في " + arNum(ch.size()) + " صفحة (ويُحذف نحو " + arNum((int) Math.max(0, rm)) + " حرفًا)."
+                        + (rep != null && !rep.isEmpty() ? "\nرؤوس مكررة وُجدت: " + rep.size() : "") + extra + "\n\nلا يُطبَّق شيء حتى تراجعه: اضغط «مراجعة التغييرات».";
+                refreshKeepingScroll();
+                if (!rv.isEmpty()) openReview(sc.book);
+            });
+        }).start();
+    }
+
+    // ------------------------------------------------------------------ مراجعة التغييرات: قبول أو رفض كل تغيير قبل التطبيق
+    private static final int REVIEW = 37;
+    private final List<com.maktabati.core.Review.Change> review = new ArrayList<>();
+    private final Map<Integer, String[]> reviewOrig = new HashMap<>();   // صفحة ← {المتن، الحاشية} كما هما الآن
+    private long reviewBook = -1;
+    private String reviewFilter = "", reviewState = "";
+    private int reviewShown = 60;
+    private final Set<String> reviewOpen = new HashSet<>();
+    private static volatile boolean dictLoading;
+
+    /** قاموس Ayaspell للمصحح، وكلمات المستخدم والتصحيحات التي رفضها */
+    private void ensureDict() {
+        com.maktabati.core.Speller.known.clear();
+        com.maktabati.core.Speller.known.addAll(prefs.getStringSet("spell_known", new HashSet<>()));
+        com.maktabati.core.Speller.rejected.clear();
+        com.maktabati.core.Speller.rejected.addAll(prefs.getStringSet("spell_rejected", new HashSet<>()));
+        if (com.maktabati.core.Speller.dict != null || dictLoading) return;
+        dictLoading = true;
+        try (InputStream a = getAssets().open("dict/ar.aff.gz"); InputStream d = getAssets().open("dict/ar.dic.gz")) {
+            com.maktabati.core.Speller.dict = com.maktabati.core.HunspellLite.load(new java.util.zip.GZIPInputStream(a), new java.util.zip.GZIPInputStream(d));
+        } catch (Throwable e) { com.maktabati.core.Speller.dict = null; }
+        finally { dictLoading = false; }
+    }
+
+    private static String rvKey(com.maktabati.core.Review.Change c) { return c.page + "|" + (c.foot ? 1 : 0) + "|" + c.start + "|" + c.oldText + "→" + c.newText; }
+
+    private java.io.File reviewFile(long book) { return new java.io.File(getFilesDir(), "review_" + book + ".json"); }
+
+    /** تُحفظ القرارات للعودة إليها */
+    private void saveReview() {
+        if (reviewBook < 0) return;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            for (com.maktabati.core.Review.Change c : review)
+                if (c.state != 0 || c.edited != null) o.put(rvKey(c), new org.json.JSONArray().put(c.state).put(c.edited == null ? "" : c.edited));
+            try (java.io.FileOutputStream f = new java.io.FileOutputStream(reviewFile(reviewBook))) { f.write(o.toString().getBytes(StandardCharsets.UTF_8)); }
+        } catch (Exception ignored) { }
+    }
+
+    private void restoreReview(long book) {
+        java.io.File f = reviewFile(book);
+        if (!f.exists()) return;
+        try {
+            org.json.JSONObject o;
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { o = new org.json.JSONObject(new String(Mcp.readAll(in), StandardCharsets.UTF_8)); }
+            for (com.maktabati.core.Review.Change c : review) {
+                org.json.JSONArray a = o.optJSONArray(rvKey(c));
+                if (a == null) continue;
+                c.state = a.optInt(0);
+                String e = a.optString(1, "");
+                if (!e.isEmpty()) c.edited = e;
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private int reviewCount(int state) { int n = 0; for (com.maktabati.core.Review.Change c : review) if (c.state == state) n++; return n; }
+
+    private void setState(com.maktabati.core.Review.Change c, int st) {
+        c.state = st;
+        if (c.link >= 0) for (com.maktabati.core.Review.Change x : review) if (x.link == c.link && x.page == c.page) x.state = st;
+    }
+
+    private void openReview(long book) {
+        Screen s = new Screen(REVIEW);
+        s.book = book;
+        navigate(s);
+    }
+
+    private CharSequence diffLine(com.maktabati.core.Review.Change c) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        sb.append(c.ctxBefore.isEmpty() ? "" : "…" + c.ctxBefore);
+        String o = c.oldText.replace("\n", " ↵ ");
+        String n = c.replacement().replace("\n", " ↵ ");
+        if (com.maktabati.core.Review.LINES.equals(c.type) || com.maktabati.core.Review.PUNCT.equals(c.type)) {
+            if (o.trim().isEmpty()) o = o.replace(" ", "·");
+            if (n.trim().isEmpty()) n = n.isEmpty() ? "∅" : n.replace(" ", "·");
+        }
+        if (!o.isEmpty()) {
+            int s = sb.length(); sb.append(o);
+            sb.setSpan(new android.text.style.StrikethroughSpan(), s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new ForegroundColorSpan(c("#B03A2E")), s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new BackgroundColorSpan(c("#33B03A2E")), s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (!n.isEmpty()) {
+            int s = sb.length(); sb.append(n);
+            sb.setSpan(new ForegroundColorSpan(c("#1E7B45")), s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new BackgroundColorSpan(c("#331E7B45")), s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        sb.append(c.ctxAfter.isEmpty() ? "" : c.ctxAfter + "…");
+        return sb;
+    }
+
+    private static String rvShort(String s, int n) { s = s.replace("\n", " ↵ ").trim(); return s.length() > n ? s.substring(0, n) + "…" : s; }
+
+    private void renderReview(Screen sc) {
+        LibraryDb.BookRow b = lib.book(sc.book);
+        if (b == null || reviewBook != sc.book) { goBack(); return; }
+        headerTitle.setText("مراجعة التغييرات");
+        TextView hint = text("كل تغيير اقترحه التنظيف والتصحيح ظاهر هنا. لا يُطبَّق إلا ما تقبله، ويمكن التراجع بعد التطبيق. "
+                + "التغييرات المتماثلة مجموعة معًا: اقبلها أو ارفضها كلها، أو افتح «المواضع» لتقرر في كل موضع.", 13, muted, false);
+        hint.setLineSpacing(dp(3), 1f);
+        hint.setPadding(dp(4), 0, dp(4), dp(8));
+        contentContainer.addView(hint);
+        int acc = reviewCount(1), rej = reviewCount(2), und = reviewCount(0);
+        TextView st = text("المجموع " + arNum(review.size()) + " — مقبول " + arNum(acc) + " • مرفوض " + arNum(rej) + " • لم يُقرَّر " + arNum(und), 14, onSoft, true);
+        st.setPadding(dp(12), dp(8), dp(12), dp(8));
+        st.setBackground(roundBox(soft, soft, 12));
+        contentContainer.addView(st, withBottom(matchWrap(), 8));
+        // تصفية بالنوع
+        Map<String, Integer> types = new LinkedHashMap<>();
+        for (com.maktabati.core.Review.Change c : review) types.merge(c.type, 1, Integer::sum);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = newLin();
+        chips.setOrientation(LinearLayout.HORIZONTAL); chips.setBaselineAligned(false);
+        List<String[]> opts = new ArrayList<>();
+        opts.add(new String[]{"", "الكل " + arNum(review.size())});
+        for (Map.Entry<String, Integer> e : types.entrySet()) opts.add(new String[]{e.getKey(), e.getKey() + " " + arNum(e.getValue())});
+        for (String[] o : opts) {
+            boolean on = reviewFilter.equals(o[0]);
+            TextView t = button(o[1], on ? accent : card, on ? accent : neutralBorder, on ? onAccent : text, 16, 13);
+            t.setPadding(dp(12), 0, dp(12), 0);
+            t.setOnClickListener(v -> { reviewFilter = o[0]; reviewShown = 60; refreshKeepingScroll(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            lp.setMarginEnd(dp(6));
+            chips.addView(t, lp);
+        }
+        hs.addView(chips);
+        contentContainer.addView(hs, withBottom(matchWrap(), 6));
+        // تصفية بالقرار
+        LinearLayout sr = newLin();
+        sr.setOrientation(LinearLayout.HORIZONTAL); sr.setBaselineAligned(false);
+        String[][] sts = {{"", "كل القرارات"}, {"0", "لم يُقرَّر"}, {"1", "المقبول"}, {"2", "المرفوض"}};
+        for (String[] o : sts) {
+            boolean on = reviewState.equals(o[0]);
+            TextView t = button(o[1], on ? soft : card, on ? accent : neutralBorder, on ? onSoft : text, 14, 12.5f);
+            t.setOnClickListener(v -> { reviewState = o[0]; reviewShown = 60; refreshKeepingScroll(); });
+            sr.addView(t, weighted(34, 2, 2));
+        }
+        contentContainer.addView(sr, withBottom(matchWrap(), 6));
+        // المعروض بعد التصفية، مجموعًا بالتغيير نفسه
+        LinkedHashMap<String, List<com.maktabati.core.Review.Change>> groups = new LinkedHashMap<>();
+        for (com.maktabati.core.Review.Change c : review) {
+            if (!reviewFilter.isEmpty() && !reviewFilter.equals(c.type)) continue;
+            if (!reviewState.isEmpty() && c.state != Integer.parseInt(reviewState)) continue;
+            String k = com.maktabati.core.Review.LINES.equals(c.type) ? c.type : c.key();
+            groups.computeIfAbsent(k, x -> new ArrayList<>()).add(c);
+        }
+        List<com.maktabati.core.Review.Change> shownAll = new ArrayList<>();
+        for (List<com.maktabati.core.Review.Change> g : groups.values()) shownAll.addAll(g);
+        LinearLayout bulk = newLin();
+        bulk.setOrientation(LinearLayout.HORIZONTAL); bulk.setBaselineAligned(false);
+        TextView ba = button("✓ قبول كل المعروض (" + arNum(shownAll.size()) + ")", card, c("#1E7B45"), c("#1E7B45"), 12, 13);
+        ba.setOnClickListener(v -> { for (com.maktabati.core.Review.Change c : shownAll) setState(c, 1); saveReview(); refreshKeepingScroll(); });
+        TextView br = button("✗ رفض كل المعروض", card, c("#B03A2E"), c("#B03A2E"), 12, 13);
+        br.setOnClickListener(v -> { for (com.maktabati.core.Review.Change c : shownAll) setState(c, 2); saveReview(); refreshKeepingScroll(); });
+        bulk.addView(ba, weighted(40, 0, 3));
+        bulk.addView(br, weighted(40, 3, 0));
+        contentContainer.addView(bulk, withBottom(matchWrap(), 10));
+        if (groups.isEmpty()) contentContainer.addView(text("لا تغييرات بهذه التصفية.", 14, muted, false));
+        int shown = 0;
+        for (Map.Entry<String, List<com.maktabati.core.Review.Change>> e : groups.entrySet()) {
+            if (shown++ >= reviewShown) break;
+            List<com.maktabati.core.Review.Change> g = e.getValue();
+            com.maktabati.core.Review.Change f = g.get(0);
+            LinearLayout box = newLin();
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackground(surface(12, false));
+            box.setPadding(dp(12), dp(8), dp(12), dp(8));
+            int a1 = 0, r1 = 0;
+            for (com.maktabati.core.Review.Change c : g) { if (c.state == 1) a1++; else if (c.state == 2) r1++; }
+            String head = com.maktabati.core.Review.LINES.equals(f.type) ? "دمج الأسطر وتسوية الفراغات" : "«" + rvShort(f.oldText, 40) + "» ← «" + rvShort(f.replacement(), 40) + "»";
+            if (f.oldText.trim().isEmpty() && !com.maktabati.core.Review.LINES.equals(f.type)) head = "إضافة «" + rvShort(f.replacement(), 60) + "»";
+            if (f.replacement().trim().isEmpty() && !com.maktabati.core.Review.LINES.equals(f.type)) head = "حذف «" + rvShort(f.oldText, 60) + "»";
+            if (f.page < 0) head = f.oldText + " ← " + f.newText;
+            TextView ht = text(f.type + " • " + head, 14, text, true);
+            box.addView(ht);
+            TextView sub = text(arNum(g.size()) + (g.size() == 1 ? " موضع" : " مواضع") + (f.page >= 0 && g.size() == 1 ? " — ص " + arNum(f.page + 1) : "") + "   ✓ " + arNum(a1) + "   ✗ " + arNum(r1) + (f.reason.isEmpty() ? "" : "\n" + f.reason), 12.5f, muted, false);
+            box.addView(sub);
+            if (g.size() == 1 && f.page >= 0) { TextView dl = text(diffLine(f), 15, text, false); dl.setPadding(0, dp(4), 0, dp(2)); dl.setLineSpacing(dp(3), 1f); box.addView(dl); }
+            LinearLayout row = newLin();
+            row.setOrientation(LinearLayout.HORIZONTAL); row.setBaselineAligned(false);
+            TextView ok = button(g.size() > 1 ? "✓ قبول الكل" : "✓ قبول", a1 == g.size() ? c("#1E7B45") : card, c("#1E7B45"), a1 == g.size() ? Color.WHITE : c("#1E7B45"), 10, 13);
+            ok.setOnClickListener(v -> { for (com.maktabati.core.Review.Change c : g) setState(c, 1); saveReview(); refreshKeepingScroll(); });
+            TextView no = button(g.size() > 1 ? "✗ رفض الكل" : "✗ رفض", r1 == g.size() ? c("#B03A2E") : card, c("#B03A2E"), r1 == g.size() ? Color.WHITE : c("#B03A2E"), 10, 13);
+            no.setOnClickListener(v -> { for (com.maktabati.core.Review.Change c : g) setState(c, 2); saveReview(); refreshKeepingScroll(); });
+            row.addView(ok, weighted(38, 0, 3));
+            row.addView(no, weighted(38, 3, 3));
+            if (f.page >= 0 && !com.maktabati.core.Review.LINES.equals(f.type) && f.link < 0) {
+                TextView ed = button("✎", card, neutralBorder, text, 10, 14);
+                ed.setOnClickListener(v -> inputDialog("تعديل الاقتراح", "النص الصحيح", f.replacement(), s -> { for (com.maktabati.core.Review.Change c : g) { c.edited = s; c.state = 1; } saveReview(); refreshKeepingScroll(); }));
+                row.addView(ed, new LinearLayout.LayoutParams(dp(44), dp(38)));
+            }
+            if (g.size() == 1 && f.page >= 0) {
+                TextView op = button("📄", card, neutralBorder, text, 10, 14);
+                op.setOnClickListener(v -> { saveReview(); openBook(sc.book, f.page, f.oldText.trim().isEmpty() ? null : f.oldText.trim()); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(38)); lp.setMarginStart(dp(3));
+                row.addView(op, lp);
+            }
+            box.addView(row, withTop(matchWrap(), 6));
+            if (com.maktabati.core.Review.SPELL.equals(f.type) && !f.oldText.trim().contains(" ")) {
+                TextView kw = button("الكلمة صحيحة: أضفها إلى «كلمات أعرفها»", card, neutralBorder, text, 10, 12.5f);
+                kw.setOnClickListener(v -> {
+                    Set<String> s = new HashSet<>(prefs.getStringSet("spell_known", new HashSet<>()));
+                    s.add(f.oldText.trim());
+                    prefs.edit().putStringSet("spell_known", s).apply();
+                    com.maktabati.core.Speller.known.add(f.oldText.trim());
+                    for (com.maktabati.core.Review.Change c : g) c.state = 2;
+                    saveReview(); toast("أُضيفت «" + f.oldText.trim() + "» إلى كلماتك، فلن يُقترح لها تصحيح");
+                    refreshKeepingScroll();
+                });
+                box.addView(kw, withTop(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)), 4));
+            }
+            if (g.size() > 1) {
+                boolean open = reviewOpen.contains(e.getKey());
+                TextView more = text(open ? "▲ إخفاء المواضع" : "▼ المواضع (" + arNum(g.size()) + ")", 13.5f, accent, true);
+                more.setPadding(0, dp(8), 0, dp(2));
+                more.setOnClickListener(v -> { if (open) reviewOpen.remove(e.getKey()); else reviewOpen.add(e.getKey()); refreshKeepingScroll(); });
+                box.addView(more);
+                if (open) {
+                    int k = 0;
+                    for (com.maktabati.core.Review.Change c : g) {
+                        if (k++ >= 150) { box.addView(text("… يظهر أول ١٥٠ موضعًا", 12.5f, muted, false)); break; }
+                        LinearLayout r = newLin();
+                        r.setOrientation(LinearLayout.VERTICAL);
+                        r.setPadding(0, dp(6), 0, dp(6));
+                        TextView pl = text("ص " + arNum(c.page + 1) + (c.foot ? " (الحاشية)" : "") + (c.state == 1 ? "   ✓ مقبول" : c.state == 2 ? "   ✗ مرفوض" : ""), 12, c.state == 1 ? c("#1E7B45") : c.state == 2 ? c("#B03A2E") : muted, true);
+                        r.addView(pl);
+                        TextView dl = text(diffLine(c), 14.5f, text, false);
+                        dl.setLineSpacing(dp(3), 1f);
+                        r.addView(dl);
+                        LinearLayout rr = newLin();
+                        rr.setOrientation(LinearLayout.HORIZONTAL); rr.setBaselineAligned(false);
+                        TextView o1 = button("✓", c.state == 1 ? c("#1E7B45") : card, c("#1E7B45"), c.state == 1 ? Color.WHITE : c("#1E7B45"), 10, 14);
+                        o1.setOnClickListener(v -> { setState(c, 1); saveReview(); refreshKeepingScroll(); });
+                        TextView x1 = button("✗", c.state == 2 ? c("#B03A2E") : card, c("#B03A2E"), c.state == 2 ? Color.WHITE : c("#B03A2E"), 10, 14);
+                        x1.setOnClickListener(v -> { setState(c, 2); saveReview(); refreshKeepingScroll(); });
+                        TextView p1 = button("📄", card, neutralBorder, text, 10, 14);
+                        p1.setOnClickListener(v -> { saveReview(); openBook(sc.book, c.page, c.oldText.trim().isEmpty() ? null : c.oldText.trim()); });
+                        rr.addView(o1, weighted(34, 0, 3)); rr.addView(x1, weighted(34, 3, 3)); rr.addView(p1, weighted(34, 3, 0));
+                        r.addView(rr, withTop(matchWrap(), 4));
+                        box.addView(r, matchWrap());
+                        box.addView(divider(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
                     }
                 }
             }
-            final long rm = removed;
-            List<String> spl = new ArrayList<>();
-            int spellTotal = 0;
-            if (sp != null) {
-                List<Map.Entry<String, Integer>> es = new ArrayList<>(sp.changes.entrySet());
-                java.util.Collections.sort(es, (x, y) -> y.getValue() - x.getValue());
-                for (Map.Entry<String, Integer> e : es) { spellTotal += e.getValue(); if (spl.size() < 15) spl.add("• " + e.getKey() + (e.getValue() > 1 ? "   (" + arNum(e.getValue()) + " مرة)" : "")); }
+            contentContainer.addView(box, withBottom(matchWrap(), 8));
+        }
+        if (groups.size() > reviewShown) {
+            TextView m = button("المزيد (" + arNum(groups.size() - reviewShown) + " مجموعة)", card, neutralBorder, text, 12, 14);
+            m.setOnClickListener(v -> { reviewShown += 60; refreshKeepingScroll(); });
+            contentContainer.addView(m, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        }
+        actionBar.setVisibility(View.VISIBLE);
+        TextView back = button("حفظ المراجعة", card, neutralBorder, text, 12, 15);
+        back.setOnClickListener(v -> { saveReview(); toast("حُفظت المراجعة؛ تعود إليها من «تنظيف الكتاب»"); goBack(); });
+        TextView apply = button("تطبيق المقبول (" + arNum(acc) + ")", acc > 0 ? solid : card, acc > 0 ? solid : neutralBorder, acc > 0 ? onSolid : muted, 12, 15);
+        apply.setOnClickListener(v -> applyReview(sc.book));
+        actionBar.addView(back, weighted(46, 0, 4));
+        actionBar.addView(apply, weighted(46, 4, 0));
+    }
+
+    /** يُبنى نص كل صفحة من أصلها بالتغييرات المقبولة وحدها، ثم يُحفظ مع إمكان التراجع */
+    private void applyReview(long book) {
+        int acc = reviewCount(1);
+        if (acc == 0) { toast("لم تقبل شيئًا بعد: اقبل التغييرات التي تريدها أولًا"); return; }
+        Map<Integer, List<com.maktabati.core.Review.Change>> byPage = new java.util.TreeMap<>();
+        boolean tocOk = false;
+        Set<String> rej = new HashSet<>(prefs.getStringSet("spell_rejected", new HashSet<>()));
+        for (com.maktabati.core.Review.Change c : review) {
+            if (c.state == 2 && com.maktabati.core.Review.SPELL.equals(c.type)) rej.add(c.oldText.trim() + "\u0001" + c.newText.trim());
+            if (c.state != 1) continue;
+            if (c.page < 0) { tocOk = true; continue; }
+            byPage.computeIfAbsent(c.page, k -> new ArrayList<>()).add(c);
+        }
+        prefs.edit().putStringSet("spell_rejected", rej).apply();
+        List<Object[]> ch = new ArrayList<>();
+        for (Map.Entry<Integer, List<com.maktabati.core.Review.Change>> e : byPage.entrySet()) {
+            String[] o = reviewOrig.get(e.getKey());
+            if (o == null) continue;
+            List<com.maktabati.core.Review.Change> bb = new ArrayList<>(), ff = new ArrayList<>();
+            for (com.maktabati.core.Review.Change c : e.getValue()) (c.foot ? ff : bb).add(c);
+            String nb = com.maktabati.core.Review.apply(o[0], bb), nf = com.maktabati.core.Review.apply(o[1], ff);
+            if (!nb.equals(o[0]) || !nf.equals(o[1])) ch.add(new Object[]{e.getKey(), nb, nf});
+        }
+        if (tocOk && cleanOcrToc != null && !cleanOcrToc.isEmpty()) { lib.replaceToc(book, cleanOcrToc, "auto"); cleanOcrToc = null; }
+        reviewFile(book).delete();
+        review.clear(); reviewOrig.clear(); cleanPreview.clear(); cleanSummary = ""; cleanSamples.clear();
+        reviewBook = -1;
+        if (ch.isEmpty()) { toast(tocOk ? "اعتُمد الفهرس الجديد ✓" : "لا تغيير في النص"); goBack(); return; }
+        goBack();
+        runChanges(book, "clean", "تنظيف الكتاب ومراجعته", ch);
+    }
+
+    // ------------------------------------------------------------------ تدقيق السياق والنحو بالذكاء الاصطناعي (اختياري)
+    private static final String AI_PROOF = "أنت مدقق لغوي عربي لنص كتاب استُخرج بالتعرف الآلي على الصور. "
+            + "صحّح فقط الأخطاء الواضحة: الإملاء، والنحو، والكلمة الساقطة التي يقتضيها السياق، والكلمتين الملتصقتين، والحرف الذي أبدله المسح. "
+            + "لا تُعِد صياغة شيء، ولا تغيّر الصحيح، ولا الأسماء، ولا الآيات والأحاديث، ولا الأسلوب. "
+            + "أعد JSON فقط بلا أي كلام آخر: مصفوفة [{\"before\":\"...\",\"after\":\"...\",\"reason\":\"...\"}] "
+            + "حيث before مقطع حرفي من النص كما ورد تمامًا (من ثلاث إلى ثماني كلمات حول الخطأ)، وafter المقطع نفسه بعد التصحيح، وreason سبب قصير. "
+            + "إن لم تجد خطأ فأعد [].";
+
+    /** يرسل الجمل المشكوك فيها (أو الكتاب كله) ويُرجع اقتراحات لكل صفحة: {قبل، بعد، السبب} */
+    private Map<Integer, List<String[]>> aiProof(List<String> bodies, boolean all, String[] progress) {
+        Map<Integer, List<String[]>> out = new HashMap<>();
+        List<int[]> refs = new ArrayList<>();
+        List<String> sents = new ArrayList<>();
+        Pattern sp = Pattern.compile("[^.!؟?\\n]+[.!؟?]?");
+        Pattern w = Pattern.compile("[\\u0621-\\u064A]+");
+        for (int i = 0; i < bodies.size(); i++) {
+            Matcher m = sp.matcher(bodies.get(i));
+            while (m.find()) {
+                String s = m.group().trim();
+                if (s.split("\\s+").length < 4) continue;
+                boolean sus = all;
+                if (!sus) {
+                    Matcher mw = w.matcher(Arabic.stripDiacritics(s));
+                    while (mw.find()) if (!com.maktabati.core.Speller.ok(mw.group())) { sus = true; break; }
+                }
+                if (sus) { sents.add(s.length() > 400 ? s.substring(0, 400) : s); refs.add(new int[]{i}); }
             }
-            final int st = spellTotal;
-            final List<Book.Toc> fToc = ocrToc;
-            final String extra = (ocrOn ? "\nالمحوَّل من صور: " + arNum(ost.pageNums) + " رقم صفحة منفردًا، " + arNum(ost.noise) + " سطرًا تائهًا، " + arNum(ost.placed) + " كلمة قافزة رُدّت إلى مكانها، " + arNum(ost.joined) + " سطرًا جُمع في فقرته"
-                    + (fToc != null && !fToc.isEmpty() ? "، وفهرس جديد من " + arNum(fToc.size()) + " عنوانًا (يحل محل الحالي عند التطبيق)." : ".") : "") + (reflow ? "\nالفقرات: " + arNum(tst.joined) + " سطرًا وُصل (منها " + arNum(tst.fragments) + " كلمة أو كلمتان في سطر)، " + arNum(tst.stray) + " مبعثرًا، " + arNum(tst.punct) + " علامة ترقيم منفصلة، " + arNum(tst.symbols) + " رمزًا." : "")
-                    + (footSplit ? "\nالحواشي المتداخلة: " + arNum(notes) + " كتلة." : "") + (qc != null ? "\nالآيات: " + arNum(qs[0]) + " وُجدت، " + arNum(qs[2]) + " بلا قوسين، وستتغير " + arNum(qs[1]) + "." : qOn ? "\nنص المصحف غير موجود في هذه النسخة." : "");
-            runOnUiThread(() -> {
-                setBusy(null);
-                spellSample.clear(); spellSample.addAll(spl);
-                cleanPreview.clear(); cleanPreview.addAll(ch);
-                cleanOcrToc = fToc;
-                cleanSamples.clear(); cleanSamples.addAll(samples);
-                cleanSummary = ch.isEmpty() ? "الكتاب نظيف بهذه الخيارات: لا شيء يتغير." : "سيتغير " + ch.size() + " صفحة، ويُحذف نحو " + rm + " حرفًا زائدًا." + (st > 0 ? "\nتصحيحات إملائية: " + arNum(st) + " — راجع العينة ثم «تطبيق» لتصحيح الكتاب كله." : "") + (rep != null && !rep.isEmpty() ? "\nرؤوس مكررة وُجدت: " + rep.size() : "") + extra;
-                refreshKeepingScroll();
-            });
-        }).start();
+        }
+        int per = 18, reqs = 0, maxReq = all ? 120 : 60;
+        for (int k = 0; k < sents.size() && reqs < maxReq; k += per, reqs++) {
+            StringBuilder u = new StringBuilder("النص:\n");
+            for (int j = k; j < Math.min(sents.size(), k + per); j++) u.append(sents.get(j)).append("\n");
+            progress[0] = "⏳ تدقيق السياق والنحو: " + arNum(Math.min(sents.size(), k + per)) + " من " + arNum(sents.size()) + " جملة";
+            runOnUiThread(() -> setBusy(progress[0]));
+            try {
+                String r = Ai.chat(prefs, AI_PROOF, u.toString(), 1500);
+                int a = r.indexOf('['), z = r.lastIndexOf(']');
+                if (a < 0 || z <= a) continue;
+                org.json.JSONArray arr = new org.json.JSONArray(r.substring(a, z + 1));
+                for (int q = 0; q < arr.length(); q++) {
+                    org.json.JSONObject o = arr.optJSONObject(q);
+                    if (o == null) continue;
+                    String bf = o.optString("before").trim(), af = o.optString("after").trim();
+                    if (bf.isEmpty() || af.isEmpty() || bf.equals(af) || bf.length() > 200) continue;
+                    // يُقبل الاقتراح فقط إن طابق «قبل» نص الصفحة حرفيًا
+                    for (int j = k; j < Math.min(sents.size(), k + per); j++) {
+                        if (!sents.get(j).contains(bf)) continue;
+                        int pg = refs.get(j)[0];
+                        if (bodies.get(pg).contains(bf)) { out.computeIfAbsent(pg, x -> new ArrayList<>()).add(new String[]{bf, af, o.optString("reason")}); break; }
+                    }
+                }
+            } catch (Exception e) { progress[1] = e.getMessage(); if (String.valueOf(e.getMessage()).contains("المفتاح")) break; }
+        }
+        if (sents.size() > per * maxReq) progress[1] = "دُقق أول " + arNum(per * maxReq) + " جملة من " + arNum(sents.size()) + "؛ أعد المعاينة بعد التطبيق لتكمل";
+        return out;
     }
 
     // ------------------------------------------------------------------ فرز الكتاب: الآيات مع مصحف تنزيل، والاقتباسات مع كتب المكتبة

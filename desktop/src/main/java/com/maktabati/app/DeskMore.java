@@ -293,6 +293,14 @@ final class DeskMore {
     }
 
     /** إصلاح صفحة واحدة بكل العمليات المختارة؛ الإحصاءات تتراكم في st وqs */
+    /** قاموس Ayaspell للمصحح (مرة واحدة) */
+    static synchronized void ensureDict() {
+        if (Speller.dict != null) return;
+        try (java.io.InputStream a = DeskMore.class.getResourceAsStream("/dict/ar.aff.gz"); java.io.InputStream d = DeskMore.class.getResourceAsStream("/dict/ar.dic.gz")) {
+            if (a != null && d != null) Speller.dict = com.maktabati.core.HunspellLite.load(new java.util.zip.GZIPInputStream(a), new java.util.zip.GZIPInputStream(d));
+        } catch (Exception e) { System.err.println("dict: " + e); }
+    }
+
     static String[] fixOne(String body0, String foot0, JSONObject ops, java.util.Set<String> rep, Speller sp, TextFix.Stats st, int[] qs, int[] notes) {
         String body = body0 == null ? "" : body0, ft = foot0 == null ? "" : foot0;
         String foot = ops.optString("foot", "off");
@@ -319,7 +327,7 @@ final class DeskMore {
             } else body = TextFix.reflow(body, to, st);
             if (to.reflow) ft = TextFix.reflowFoot(ft, st);
         }
-        if (sp != null) body = sp.correct(body);
+        if (sp != null) body = Speller.punct(sp.correct(body));
         JSONObject q = ops.optJSONObject("quran");
         if (q != null && q.optBoolean("on")) {
             QuranCheck qc = DeskApi.quran();
@@ -347,7 +355,7 @@ final class DeskMore {
         java.util.Set<String> rep = null;
         if (ops.optBoolean("headers")) { List<String> bodies = new ArrayList<>(); for (Book.Page p : pages) bodies.add(p.body); rep = Cleaner.repeatedEdges(bodies); }
         Speller sp = null;
-        if (ops.optBoolean("spell")) { sp = new Speller(); for (Book.Page p : pages) sp.learn(p.body); }
+        if (ops.optBoolean("spell")) { ensureDict(); sp = new Speller(); for (Book.Page p : pages) sp.learn(p.body); }
         TextFix.Stats st = new TextFix.Stats();
         int[] qs = new int[5], notes = new int[1];
         int changed = 0, broken = 0;
@@ -457,7 +465,7 @@ final class DeskMore {
             default: break;
         }
         Speller sp = null;
-        if (op.equals("spell")) { sp = new Speller(); sp.learn(body); }
+        if (op.equals("spell")) { ensureDict(); sp = new Speller(); sp.learn(body); }
         String[] r = fixOne(body, ft, ops, null, sp, st, qs, notes);
         return DeskApi.ok().put("body", r[0]).put("foot", r[1]).put("stats", statsJson(st, qs, notes[0]));
     }

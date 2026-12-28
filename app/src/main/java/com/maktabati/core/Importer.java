@@ -845,7 +845,11 @@ public final class Importer {
 
     public static void autoToc(Book b) {
         List<Book.Toc> found = new ArrayList<>();
+        List<String> bodies = new ArrayList<>();
+        for (Book.Page p : b.pages) bodies.add(p.body);
+        SmartToc.Result smart = SmartToc.build(bodies);
         for (int i = 0; i < b.pages.size(); i++) {
+            if (smart.listPages.contains(i)) continue; // صفحة إعلان الأبواب والفصول أو فهرس الكتاب: ليست عناوين
             for (String line : b.pages.get(i).body.split("\n")) {
                 String t = line.trim();
                 if (t.isEmpty() || t.length() > 90) continue;
@@ -856,6 +860,7 @@ public final class Importer {
                 if (lvl > 0) found.add(new Book.Toc(i, lvl, t));
             }
         }
+        if (smart.toc.size() >= 2 && smart.toc.size() * 2 >= found.size()) { b.toc.addAll(smart.toc); return; }
         if (found.size() >= 2) { b.toc.addAll(found); return; }
         // لا عناوين ظاهرة: مدخل كل عدد من الصفحات بأول كلمات الصفحة
         int n = b.pages.size();

@@ -45,6 +45,7 @@ tasks.register('copyResearch', Copy) {
 }
 tasks.register('copyQuran', Copy) {
     from('../app/src/main/assets') { include 'quran-simple.txt' }
+    from('../app/src/main/assets') { include 'dict/*' }
     into layout.buildDirectory.dir("generated-res")
 }
 sourceSets.main.resources.srcDir layout.buildDirectory.dir("generated-res")

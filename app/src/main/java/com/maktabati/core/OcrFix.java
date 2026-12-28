@@ -272,6 +272,13 @@ public final class OcrFix {
 
     /** فهرس آلي من العناوين: «الجزء» مستوى ١، «المحور/الباب/الفصل» ٢، وما دونها ٣؛ والعنوان القصير يُضم إليه السطر الذي يليه */
     public static List<Book.Toc> autoToc(List<String> bodies) {
+        // الفهرسة الذكية: تستبعد صفحات القوائم وتميّز الجزء والباب والفصل (والطريقة القديمة احتياطًا)
+        List<Book.Toc> smart = SmartToc.build(bodies).toc;
+        if (smart.size() >= 2) return smart;
+        return autoTocOld(bodies);
+    }
+
+    static List<Book.Toc> autoTocOld(List<String> bodies) {
         List<Book.Toc> toc = new ArrayList<>();
         for (int i = 0; i < bodies.size(); i++) {
             String b = bodies.get(i);
