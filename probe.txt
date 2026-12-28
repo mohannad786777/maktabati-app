@@ -1,0 +1,144 @@
+######## round 1
+== turath catalog: 200 1767994 0.141037
+   matches 11821
+== turath book: 200 7837825 0.619063
+   matches 2277
+== turath content search: 200 45582 0.517353
+   matches 20
+== turath page: 200 3438 0.157032
+   matches 1
+== shamela content search: 200 17962 0.236652
+   matches 20
+== shamela category page: 200 648432 0.053218
+   matches 808
+== shamela author page: 200 44416 0.029146
+   matches 15
+== golden books by name: 200 6372 0.559549
+   matches 15
+== golden by author: 200 6595 0.553067
+   matches 15
+== ketab books: 200 347357 0.342468
+   matches 1125
+== ketab authors: 200 123442 3.293916
+   matches 30
+== ketab content search?: 404 64 0.170834
+{
+    "message": "The route api/v2/search could not be found."
+}
+== aljam3 home: 200 534180 0.796810
+== safahat title: 200 29714 1.126656
+   matches 6
+== safahat keyword(author): 200 51356 1.329527
+   matches 76
+== hindawi epub: 403 0 0.212210
+== eshia search: 200 35184 6.988085
+   matches 10
+== eshia authors: 200 1682895 2.962023
+   matches 3339
+== ablibrary home: 200 80727 0.384395
+SearchAction
+search-highlights
+search?query=
+search_term_string
+== ablibrary search: 200 79361 0.295783
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"/><link rel="stylesheet" href="/_next/static/chunks/0w.7zur4~t00e.css" data-precedence="next"/><link rel="s
+== google site hindawi: 200 94244 0.059264
+   matches 0
+== moheet mcp: 401 65 0.380442
+{"error":"unauthorized","error_description":"JWT token required"}
+######## round 2
+== turath catalog: 200 1767994 0.033115
+   matches 11821
+== turath book: 200 7837825 0.403994
+   matches 2277
+== turath content search: 200 45582 0.433185
+   matches 20
+== turath page: 200 3438 0.205053
+   matches 1
+== shamela content search: 200 17962 0.146062
+   matches 20
+== shamela category page: 200 648432 0.057358
+   matches 808
+== shamela author page: 200 44416 0.036166
+   matches 15
+== golden books by name: 200 6372 0.523541
+   matches 15
+== golden by author: 200 6595 0.548998
+   matches 15
+== ketab books: 200 347357 0.474752
+   matches 1125
+== ketab authors: 200 123442 0.459736
+   matches 30
+== ketab content search?: 404 64 0.157197
+{
+    "message": "The route api/v2/search could not be found."
+}
+== aljam3 home: 200 534135 0.716657
+== safahat title: 200 29714 1.111879
+   matches 6
+== safahat keyword(author): 200 51356 1.324221
+   matches 76
+== hindawi epub: 403 0 0.084437
+== eshia search: 200 35184 1.128505
+   matches 10
+== eshia authors: 200 1682895 2.102640
+   matches 3339
+== ablibrary home: 200 80727 0.352506
+SearchAction
+search-highlights
+search?query=
+search_term_string
+== ablibrary search: 200 79361 0.332081
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"/><link rel="stylesheet" href="/_next/static/chunks/0w.7zur4~t00e.css" data-precedence="next"/><link rel="s
+== google site hindawi: 200 94162 0.059495
+   matches 0
+== moheet mcp: 401 65 0.394727
+{"error":"unauthorized","error_description":"JWT token required"}
+######## round 3
+== turath catalog: 200 1767994 0.048554
+   matches 11821
+== turath book: 200 7837825 1.449793
+   matches 2277
+== turath content search: 200 45582 0.427999
+   matches 20
+== turath page: 200 3438 0.147107
+   matches 1
+== shamela content search: 200 17962 0.145541
+   matches 20
+== shamela category page: 200 648432 0.042292
+   matches 808
+== shamela author page: 200 44416 0.030212
+   matches 15
+== golden books by name: 200 6372 0.518401
+   matches 15
+== golden by author: 200 6595 0.562915
+   matches 15
+== ketab books: 200 347357 0.486069
+   matches 1125
+== ketab authors: 200 123442 0.446575
+   matches 30
+== ketab content search?: 404 64 0.360905
+{
+    "message": "The route api/v2/search could not be found."
+}
+== aljam3 home: 200 534710 0.754081
+== safahat title: 200 29714 1.143034
+   matches 6
+== safahat keyword(author): 200 51356 1.299370
+   matches 76
+== hindawi epub: 403 0 0.087433
+== eshia search: 200 35184 9.954522
+   matches 10
+== eshia authors: 200 1682895 6.031414
+   matches 3339
+== ablibrary home: 200 80727 0.333037
+SearchAction
+search-highlights
+search?query=
+search_term_string
+== ablibrary search: 200 79361 0.307147
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"/><link rel="stylesheet" href="/_next/static/chunks/0w.7zur4~t00e.css" data-precedence="next"/><link rel="s
+== google site hindawi: 200 94360 0.063242
+   matches 0
+== moheet mcp: 401 65 0.389307
+{"error":"unauthorized","error_description":"JWT token required"}
