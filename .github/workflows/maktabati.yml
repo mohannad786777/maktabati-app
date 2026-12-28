@@ -13,7 +13,7 @@ jobs:
   probe:
     if: "contains(github.event.head_commit.message, '[probe]')"
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Probe sources
@@ -22,7 +22,7 @@ jobs:
         run: bash .github/probe/probe.sh 2>&1 | tee probe.txt; true
       - name: Push probe output
         run: |
-          mkdir -p /tmp/pr && cp probe.txt /tmp/pr/ && cd /tmp/pr && git init -q && git checkout -q -b p
+          mkdir -p /tmp/pr && cp probe.txt /tmp/pr/ && (cp -r probe-out /tmp/pr/ 2>/dev/null || true) && cd /tmp/pr && git init -q && git checkout -q -b p
           git -c user.name=probe -c user.email=p@x add -A && git -c user.name=probe -c user.email=p@x commit -qm probe
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" p:claude/maktabati-probe-out
   windows-patch-check:
