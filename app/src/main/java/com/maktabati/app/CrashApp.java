@@ -12,11 +12,13 @@ import java.nio.charset.StandardCharsets;
 // يلتقط أي توقف مفاجئ: يحفظ سببه ويعرضه فورًا في شاشة مستقلة
 public class CrashApp extends Application {
     static final String CRASH_FILE = "last_crash.txt";
-    static final String APP_VERSION = "2026.12.15.5";
+    /** رقم الإصدار يُقرأ من التطبيق المثبت نفسه (versionName)، فلا يبقى رقم قديم مكتوبًا باليد */
+    static String APP_VERSION = "2026.12.28.2";
 
     @Override
     public void onCreate() {
         super.onCreate();
+        try { APP_VERSION = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) { }
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             String report = "";
