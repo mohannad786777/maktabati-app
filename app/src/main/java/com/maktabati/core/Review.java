@@ -96,7 +96,16 @@ public final class Review {
             int j = i;
             StringBuilder del = new StringBuilder(), ins = new StringBuilder();
             int aStart = -1, aEnd = -1, insAt = -1;
-            while (j < ops.length && ops[j][0] != 0) {
+            while (j < ops.length) {
+                if (ops[j][0] == 0) {
+                    // تغييران بينهما مسافة واحدة فقط («انشاء الله» ← «إن شاء الله»): تغيير واحد
+                    String tk = a.get(ops[j][1]);
+                    if (tk.trim().isEmpty() && j + 1 < ops.length && ops[j + 1][0] != 0 && (aStart >= 0 || insAt >= 0)) {
+                        if (aStart < 0) aStart = insAt;
+                        aEnd = ops[j][1] + 1; del.append(tk); ins.append(tk); j++; continue;
+                    }
+                    break;
+                }
                 if (ops[j][0] == 1) { if (aStart < 0) aStart = ops[j][1]; aEnd = ops[j][1] + 1; del.append(a.get(ops[j][1])); }
                 else { ins.append(b.get(ops[j][2])); if (insAt < 0) insAt = ops[j][1]; }
                 j++;
@@ -140,6 +149,7 @@ public final class Review {
         String ot = o.trim(), nt = n.trim();
         if (o.replaceAll("\\s+", "").equals(n.replaceAll("\\s+", ""))) return LINES;
         if (pairs != null && pairs.contains(ot + "\u0001" + nt)) return SPELL;
+        if (pairs != null && !ot.isEmpty()) for (String pr : pairs) { int k = pr.indexOf('\u0001'); if (k > 0 && pr.substring(0, k).contains(ot) && pr.substring(k + 1).contains(nt)) return SPELL; }
         if (Arabic.stripDiacritics(o).replaceAll("[\\s﴿﴾]", "").equals(Arabic.stripDiacritics(n).replaceAll("[\\s﴿﴾]", ""))) return QURAN;
         String po = o.replaceAll("[\\s\\p{P}]", ""), pn = n.replaceAll("[\\s\\p{P}]", "");
         if (po.equals(pn)) return PUNCT;
