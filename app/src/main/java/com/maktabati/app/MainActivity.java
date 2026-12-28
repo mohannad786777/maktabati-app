@@ -8506,8 +8506,8 @@ public class MainActivity extends AppCompatActivity {
                 () -> navigate(new Screen(ESH)));
         sourceCard("مكتبة أهل البيت (الإصدار الرابع)", "مكتبة ضخمة من كل المذاهب: مطالعة وبحث في النصوص (من المتصفح الداخلي). تُفتح داخل التطبيق بلا إعلانات، وما تنزّله يُعرض عليك استيراده.", "books", true,
                 () -> openWebSource("https://ablibrary.net/", "مكتبة أهل البيت — ما تنزّله يُستورد إلى مكتبتي"));
-        webSearchCard("البحث في نصوص مكتبة أهل البيت", "اكتب جملة فتظهر صفحات الكتب التي وردت فيها (بحث Google محصور في موقع المكتبة، يُفتح داخل التطبيق)، وما تنزّله يُعرض عليك استيراده.",
-                "https://ablibrary.net/", "https://www.google.com/search?q=site%3Aablibrary.net+%22{q}%22", "جملة من نص الكتاب");
+        webSearchCard("البحث في نصوص مكتبة أهل البيت", "اكتب جملة فتبحث المكتبة نفسها في نصوص كتبها، وتظهر النتائج داخل التطبيق مع تمييز الكلمات، وما تنزّله يُعرض عليك استيراده.",
+                "https://ablibrary.net/", "https://ablibrary.net/search?query={q}", "جملة من نص الكتاب");
         sourceCard("مكنز محيط", "مكتبة لتراث أهل البيت. تُفتح داخل التطبيق.", "books", true,
                 () -> openWebSource("https://moheet-ablibrary.net/books/", "مكنز محيط — ما تنزّله يُستورد إلى مكتبتي"));
         contentContainer.addView(sectionLabel("الكتب المصوّرة (PDF)"));
